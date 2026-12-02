@@ -23,8 +23,8 @@ const logoDataUri = `data:image/jpeg;base64,${logoBase64}`;
 let bundledHtml = htmlRaw
   .replace(/href="logo\.jpg"/g, `href="${logoDataUri}"`)
   .replace(/src="logo\.jpg"/g, `src="${logoDataUri}"`)
-  .replace(/<link rel="stylesheet" href="styles\.css"\s*\/?>/, `<style>${cssRaw}</style>`)
-  .replace(/<script src="app\.js"><\/script>/, () => `<script>${jsRaw}</script>`);
+  .replace(/<link rel="stylesheet" href="styles\.css(?:\?[^"]*)?"\s*\/?>/, `<style>${cssRaw}</style>`)
+  .replace(/<script src="app\.js(?:\?[^"]*)?"><\/script>/, () => `<script>${jsRaw}</script>`);
 
 // 2. Codificar el cuerpo de la aplicación en Base64 UTF-8 + Firma de Integridad
 const payloadB64 = Buffer.from(bundledHtml, 'utf8').toString('base64');
