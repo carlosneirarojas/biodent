@@ -1649,10 +1649,331 @@ body {
   display: block;
 }
 
+/* ==========================================================================
+   PORTAL LANDING DE SELECCIÓN (BIODENT TOMOGRAFÍAS / BIODENT RADIOGRAFÍAS)
+   ========================================================================== */
+.landing-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2.25rem 1.5rem 1.5rem;
+  background:
+    radial-gradient(circle at 18% 20%, rgba(16, 185, 129, 0.22), transparent 45%),
+    radial-gradient(circle at 82% 25%, rgba(2, 132, 199, 0.24), transparent 48%),
+    linear-gradient(145deg, #071321 0%, #0f243a 52%, #072924 100%);
+  color: #ffffff;
+  overflow-y: auto;
+}
+
+.landing-portal.open {
+  display: flex;
+}
+
+.landing-hero {
+  text-align: center;
+  max-width: 720px;
+  margin-top: auto;
+  margin-bottom: 2rem;
+}
+
+.landing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.38rem 0.95rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #a7f3d0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+
+.landing-hero h1 {
+  font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-bottom: 0.65rem;
+}
+
+.landing-hero p {
+  font-size: 0.98rem;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.landing-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(280px, 420px));
+  gap: 1.65rem;
+  width: 100%;
+  max-width: 880px;
+  justify-content: center;
+  margin-bottom: auto;
+}
+
+.landing-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.98);
+  color: var(--slate-900);
+  border-radius: 22px;
+  padding: 2rem 1.85rem 1.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  cursor: pointer;
+  border: 2px solid transparent;
+  box-shadow: 0 22px 45px -15px rgba(0, 0, 0, 0.45);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.landing-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 28px 55px -15px rgba(0, 0, 0, 0.6);
+}
+
+.landing-card.tomografias {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.landing-card.tomografias:hover {
+  border-color: #10b981;
+}
+
+.landing-card.radiografias {
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+.landing-card.radiografias:hover {
+  border-color: #0284c7;
+}
+
+.landing-logo-frame {
+  position: relative;
+  width: 126px;
+  height: 126px;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 2px solid var(--slate-200);
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+  box-shadow: var(--shadow-md);
+}
+
+.landing-card.tomografias .landing-logo-frame {
+  border-color: #a7f3d0;
+  box-shadow: 0 10px 25px -8px rgba(5, 150, 105, 0.32);
+}
+
+.landing-card.radiografias .landing-logo-frame {
+  border-color: #bae6fd;
+  box-shadow: 0 10px 25px -8px rgba(2, 132, 199, 0.32);
+}
+
+.landing-logo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 14px;
+}
+
+.landing-logo-ribbon {
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.2rem 0.72rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.landing-card.tomografias .landing-logo-ribbon {
+  background: linear-gradient(135deg, #047857, #10b981);
+}
+
+.landing-card.radiografias .landing-logo-ribbon {
+  background: linear-gradient(135deg, #0369a1, #0ea5e9);
+}
+
+.landing-card-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  margin-bottom: 0.65rem;
+}
+
+.landing-card.tomografias .landing-card-tag {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.landing-card.radiografias .landing-card-tag {
+  background: #f0f9ff;
+  color: #075985;
+}
+
+.landing-card h2 {
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: var(--slate-900);
+  margin-bottom: 0.45rem;
+}
+
+.landing-card p {
+  font-size: 0.87rem;
+  color: var(--slate-600);
+  line-height: 1.5;
+  margin-bottom: 1.35rem;
+  flex: 1;
+}
+
+.landing-enter-btn {
+  width: 100%;
+  padding: 0.8rem 1.15rem;
+  border-radius: 12px;
+  border: none;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.landing-card.tomografias .landing-enter-btn {
+  background: linear-gradient(135deg, #065f46 0%, #059669 100%);
+  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.55);
+}
+
+.landing-card.radiografias .landing-enter-btn {
+  background: linear-gradient(135deg, #0c4a6e 0%, #0284c7 100%);
+  box-shadow: 0 8px 18px -6px rgba(2, 132, 199, 0.55);
+}
+
+.landing-enter-btn:hover {
+  filter: brightness(1.07);
+}
+
+.landing-footer {
+  width: 100%;
+  max-width: 880px;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+/* ==========================================================================
+   MÓDULO DE EGRESOS / GASTOS Y ADAPTACIONES MULTI-SISTEMA
+   ========================================================================== */
+.kpi-card.danger::before {
+  background: linear-gradient(90deg, #dc2626, #f43f5e);
+}
+
+.kpi-card.danger .kpi-icon {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.expenses-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.expense-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.badge-expense-cat {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.mode-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mode-pill-badge.tomografias {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.mode-pill-badge.radiografias {
+  background: #f0f9ff;
+  color: #075985;
+  border: 1px solid #bae6fd;
+}
+
+.mode-pill-badge.general {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.report-exam-counts-grid.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.report-exam-counts-grid.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.report-exam-counts-grid.cols-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 /* Responsivo */
 @media (max-width: 1180px) {
   .clean-order-grid {
     grid-template-columns: 1fr;
+  }
+  .expense-form-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1672,8 +1993,19 @@ body {
   .analytics-grid {
     grid-template-columns: 1fr;
   }
-  .report-exam-counts-grid {
+  .report-exam-counts-grid,
+  .report-exam-counts-grid.cols-2,
+  .report-exam-counts-grid.cols-3,
+  .report-exam-counts-grid.cols-4 {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .landing-cards-grid {
+    grid-template-columns: 1fr;
+    max-width: 440px;
+  }
+  .expenses-summary-grid,
+  .expense-form-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1693,7 +2025,7 @@ body {
     min-height: 0 !important;
     overflow: hidden !important;
   }
-  .sidebar, .topbar, .date-filter-bar, .no-print, .app-footer, .modal-backdrop, .license-overlay, .toast-container {
+  .landing-portal, .sidebar, .topbar, .date-filter-bar, .no-print, .app-footer, .modal-backdrop, .license-overlay, .toast-container {
     display: none !important;
   }
   .app-shell, .main-area, .content-container {
@@ -1742,9 +2074,17 @@ body {
     font-size: 0.98rem !important;
   }
   .report-exam-counts-grid {
-    grid-template-columns: repeat(4, 1fr) !important;
     gap: 0.75rem !important;
     margin-bottom: 1.1rem !important;
+  }
+  .report-exam-counts-grid.cols-2 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .report-exam-counts-grid.cols-3 {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+  .report-exam-counts-grid.cols-4 {
+    grid-template-columns: repeat(4, 1fr) !important;
   }
   .report-exam-count-card {
     padding: 0.75rem 0.9rem !important;

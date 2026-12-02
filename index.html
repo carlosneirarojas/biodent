@@ -8,16 +8,86 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- =========================================================================
+       PORTAL LANDING DE SELECCIÓN (BIODENT TOMOGRAFÍAS / BIODENT RADIOGRAFÍAS)
+       ========================================================================= -->
+  <div class="landing-portal" id="landing-portal">
+    <div class="landing-hero">
+      <div class="landing-pill">
+        <span>✨ Portal Clínico en la Nube · BioDent</span>
+      </div>
+      <h1>Seleccione el Sistema de Trabajo</h1>
+      <p>
+        Ingrese de manera independiente a <strong>BioDent Tomografías</strong> o <strong>BioDent Radiografías</strong>.
+        Cada módulo cuenta con su propio control de ingresos, comisiones, egresos, cierre de caja y sincronización automática en tiempo real.
+      </p>
+    </div>
+
+    <div class="landing-cards-grid">
+      <!-- TARJETA 1: BIODENT TOMOGRAFÍAS -->
+      <div class="landing-card tomografias" onclick="enterSystemMode('tomografias')">
+        <div class="landing-logo-frame">
+          <img src="logo.jpg" alt="Logo BioDent Tomografías" />
+          <span class="landing-logo-ribbon">Tomografías 3D</span>
+        </div>
+        <span class="landing-card-tag">Cone Beam 3D</span>
+        <h2>BioDent Tomografías</h2>
+        <p>
+          Control exclusivo de <strong>Tomografías Cone Beam</strong>, comisiones a doctores, registro de egresos, cierre de caja e informe imprimible.
+        </p>
+        <button type="button" class="landing-enter-btn">
+          Ingresar a Tomografías
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M5 12h14M13 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- TARJETA 2: BIODENT RADIOGRAFÍAS -->
+      <div class="landing-card radiografias" onclick="enterSystemMode('radiografias')">
+        <div class="landing-logo-frame">
+          <img src="logo.jpg" alt="Logo BioDent Radiografías" />
+          <span class="landing-logo-ribbon">Radiografías</span>
+        </div>
+        <span class="landing-card-tag">Panorámica · Cefalométrica</span>
+        <h2>BioDent Radiografías</h2>
+        <p>
+          Control exclusivo de <strong>Placas Panorámicas y Cefalométricas</strong>, comisiones por doctor, control de egresos, arqueo de caja y reportes.
+        </p>
+        <button type="button" class="landing-enter-btn">
+          Ingresar a Radiografías
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M5 12h14M13 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="landing-footer">
+      <div class="offline-badge" id="landing-license-badge" style="margin: 0; cursor: pointer;" onclick="openLicenseModal()" title="Clic para ver o activar Licencia">
+        <span class="status-dot" id="landing-license-dot"></span>
+        <span id="landing-license-text">⏳ Licencia verificada</span>
+      </div>
+      <div class="author-pill">
+        <span>By. Carlos Neira</span>
+        <span style="color: #fff; opacity: 0.4;">|</span>
+        <a href="https://wa.me/51969029276?text=Hola%20Carlos%20Neira%2C%20solicito%20soporte%20o%20activaci%C3%B3n%20para%20el%20sistema%20BioDent." target="_blank" rel="noopener noreferrer" style="color: #a7f3d0; text-decoration: underline; cursor: pointer;">
+          📲 WhatsApp: 969 029 276
+        </a>
+      </div>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- SIDEBAR DE NAVEGACIÓN -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand">
         <div class="brand-logo-wrap">
-          <img src="logo.jpg" alt="Logo BioDent Tomografías" />
+          <img src="logo.jpg" alt="Logo BioDent" />
         </div>
         <div class="brand-text">
-          <h1>BioDent</h1>
-          <span>Tomografías &amp; RX</span>
+          <h1 id="sidebar-brand-title">BioDent</h1>
+          <span id="sidebar-brand-subtitle">Tomografías &amp; RX</span>
         </div>
       </div>
 
@@ -34,6 +104,14 @@
           </svg>
           <span>Registro y Órdenes</span>
           <span class="badge-count" id="nav-count-records">0</span>
+        </button>
+
+        <button class="nav-btn" data-view="view-expenses" onclick="switchView('view-expenses')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Egresos y Gastos</span>
+          <span class="badge-count" id="nav-count-expenses" style="background: rgba(239, 68, 68, 0.22); color: #fecaca;">0</span>
         </button>
 
         <button class="nav-btn" data-view="view-cash" onclick="switchView('view-cash')">
@@ -120,6 +198,9 @@
         </div>
 
         <div class="topbar-right">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-back-landing" onclick="openLandingPortal()" title="Volver a elegir entre Tomografías o Radiografías">
+            🏠 Cambiar Sistema
+          </button>
           <button type="button" class="btn btn-outline btn-sm" id="cloud-sync-badge" onclick="forceCloudSyncNow()" title="Clic para sincronizar ahora con la nube" style="border-color: #a7f3d0; background: #ecfdf5; color: #065f46;">
             ☁️ Sincronizando...
           </button>
@@ -140,8 +221,8 @@
           </span>
           <button class="chip-btn" data-range="today" onclick="setDateRangeFilter('today')">Hoy</button>
           <button class="chip-btn" data-range="week" onclick="setDateRangeFilter('week')">Esta Semana</button>
-          <button class="chip-btn active" data-range="month" onclick="setDateRangeFilter('month')">Este Mes</button>
-          <button class="chip-btn" data-range="all" onclick="setDateRangeFilter('all')">Todos los Registros</button>
+          <button class="chip-btn" data-range="month" onclick="setDateRangeFilter('month')">Este Mes</button>
+          <button class="chip-btn active" data-range="all" onclick="setDateRangeFilter('all')">Todos los Registros</button>
           <button class="chip-btn" data-range="custom" onclick="setDateRangeFilter('custom')">Personalizado</button>
         </div>
 
@@ -454,14 +535,195 @@
         </section>
 
         <!-- ===============================================================
+             VISTA 1B: REGISTRO Y CONTROL DE EGRESOS / GASTOS
+             =============================================================== -->
+        <section id="view-expenses" class="view-section">
+          <div class="operations-stack">
+            <!-- Resumen de Egresos del Periodo -->
+            <div class="expenses-summary-grid">
+              <div class="kpi-card danger">
+                <div class="kpi-header">
+                  <span class="kpi-title">Total Egresos del Periodo</span>
+                  <div class="kpi-icon">💸</div>
+                </div>
+                <div class="kpi-value" style="color: var(--danger-600);" id="exp-kpi-total">S/ 0.00</div>
+                <div class="kpi-sub" id="exp-kpi-count">0 egresos registrados</div>
+              </div>
+
+              <div class="kpi-card emerald">
+                <div class="kpi-header">
+                  <span class="kpi-title">Egresos en Efectivo</span>
+                  <div class="kpi-icon">💵</div>
+                </div>
+                <div class="kpi-value" id="exp-kpi-efectivo">S/ 0.00</div>
+                <div class="kpi-sub">Se descuenta del efectivo físico en caja</div>
+              </div>
+
+              <div class="kpi-card purple">
+                <div class="kpi-header">
+                  <span class="kpi-title">Egresos en Yape</span>
+                  <div class="kpi-icon">📱</div>
+                </div>
+                <div class="kpi-value" id="exp-kpi-yape">S/ 0.00</div>
+                <div class="kpi-sub">Se descuenta del saldo en Yape</div>
+              </div>
+            </div>
+
+            <!-- Formulario Rápido de Nuevo Egreso -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-header-title">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--danger-600)" stroke-width="2.2">
+                    <path d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <div>
+                    <h3>Registrar Nuevo Egreso / Gasto</h3>
+                    <p>Todos los egresos se descuentan automáticamente en el Cierre de Caja y Dashboard</p>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="resetExpenseForm()">Limpiar</button>
+              </div>
+              <div class="card-body">
+                <form id="expense-form" onsubmit="handleSaveExpense(event)">
+                  <div class="expense-form-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-datetime">
+                        <span>Fecha y Hora (DD/MM/AAAA) <span class="req">*</span></span>
+                        <button type="button" class="label-action-btn" onclick="setNowToDateTimeInput('exp-datetime')">Ahora</button>
+                      </label>
+                      <div class="dmy-control" data-target="exp-datetime" data-has-time="true">
+                        <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('exp-datetime')" onblur="onDmyTextBlur('exp-datetime')" title="Escriba de corrido Día/Mes/Año" />
+                        <input type="time" class="dmy-time" aria-label="Hora" onchange="onDmyTimeChange('exp-datetime')" />
+                        <button type="button" class="dmy-cal-btn" onclick="openNativePicker('exp-datetime')" title="Abrir calendario">📅</button>
+                        <input type="datetime-local" id="exp-datetime" class="dmy-native-hidden" required onchange="syncDmyFromInput('exp-datetime')" />
+                      </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-concept">
+                        <span>Concepto / Descripción <span class="req">*</span></span>
+                      </label>
+                      <input type="text" id="exp-concept" class="form-control" placeholder="Ej. Sobres, pago de luz, movilidad, insumos..." required autocomplete="off" />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-category">
+                        <span>Categoría <span class="req">*</span></span>
+                      </label>
+                      <select id="exp-category" class="form-control" required>
+                        <option value="Insumos">🧪 Insumos / Materiales</option>
+                        <option value="Servicios">💡 Servicios (Luz, Agua, Internet)</option>
+                        <option value="Mantenimiento">🔧 Mantenimiento de Equipos</option>
+                        <option value="Personal">👤 Personal / Apoyo</option>
+                        <option value="Movilidad">🚕 Movilidad / Envíos</option>
+                        <option value="Otros">📦 Otros Gastos</option>
+                      </select>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-amount">
+                        <span>Monto del Egreso (S/) <span class="req">*</span></span>
+                      </label>
+                      <input type="number" step="0.50" min="0.50" id="exp-amount" class="form-control" placeholder="0.00" required />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-payment">
+                        <span>Método de Pago <span class="req">*</span></span>
+                      </label>
+                      <select id="exp-payment" class="form-control" required>
+                        <option value="Efectivo">💵 Efectivo (Caja)</option>
+                        <option value="Yape">📱 Yape</option>
+                      </select>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="exp-note">
+                        <span>Responsable / Nota (Opcional)</span>
+                      </label>
+                      <div style="display: flex; gap: 0.5rem;">
+                        <input type="text" id="exp-note" class="form-control" placeholder="Ej. Comprobante o responsable" autocomplete="off" />
+                        <button type="submit" class="btn btn-danger" style="white-space: nowrap;">
+                          Registrar Egreso
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- Tabla de Egresos Registrados -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-header-title">
+                  <div>
+                    <h3>Historial de Egresos y Gastos</h3>
+                    <p id="expenses-table-subtitle">Mostrando egresos del periodo seleccionado</p>
+                  </div>
+                </div>
+                <div style="display: flex; gap: 0.5rem;">
+                  <button class="btn btn-outline btn-sm" onclick="switchView('view-cash')">Ver Cierre de Caja</button>
+                  <button class="btn btn-emerald btn-sm" onclick="exportExpensesCSV()">Exportar Egresos CSV</button>
+                </div>
+              </div>
+
+              <div class="table-toolbar">
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <input type="text" id="exp-search-input" placeholder="Buscar egreso por concepto, categoría o nota..." oninput="renderAll()" />
+                </div>
+                <div class="toolbar-selects">
+                  <select id="exp-filter-category" onchange="renderAll()">
+                    <option value="ALL">Todas las Categorías</option>
+                    <option value="Insumos">🧪 Insumos / Materiales</option>
+                    <option value="Servicios">💡 Servicios</option>
+                    <option value="Mantenimiento">🔧 Mantenimiento</option>
+                    <option value="Personal">👤 Personal</option>
+                    <option value="Movilidad">🚕 Movilidad</option>
+                    <option value="Otros">📦 Otros</option>
+                  </select>
+                  <select id="exp-filter-payment" onchange="renderAll()">
+                    <option value="ALL">Todos los Pagos</option>
+                    <option value="Efectivo">💵 Efectivo</option>
+                    <option value="Yape">📱 Yape</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha / Hora</th>
+                      <th>Concepto / Descripción</th>
+                      <th>Categoría</th>
+                      <th>Pago</th>
+                      <th>Observación</th>
+                      <th style="text-align: right;">Monto (S/)</th>
+                      <th style="text-align: center;">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="expenses-tbody"></tbody>
+                  <tfoot id="expenses-tfoot"></tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===============================================================
              VISTA 2: CIERRE DE CAJA Y PRODUCCIÓN TOTAL DEL DÍA / PERIODO
              =============================================================== -->
         <section id="view-cash" class="view-section">
           <div class="card" style="margin-bottom: 1.35rem;">
             <div class="card-header" style="padding: 1.35rem 1.6rem;">
               <div class="card-header-title" style="gap: 1.25rem;">
-                <img src="logo.jpg" alt="BioDent Tomografías" class="report-header-logo" />
+                <img src="logo.jpg" alt="BioDent" class="report-header-logo" />
                 <div>
+                  <div id="cash-system-badge" class="mode-pill-badge tomografias" style="margin-bottom: 0.35rem;">BioDent Tomografías</div>
                   <h3 id="cash-report-title" style="font-size: 1.45rem; font-weight: 900; letter-spacing: 0.02em; color: var(--slate-900); text-transform: uppercase;">INFORME DEL MES</h3>
                   <p id="cash-period-subtitle" style="font-size: 0.9rem; font-weight: 600; color: var(--slate-600); margin-top: 0.25rem;">Periodo evaluado: Este Mes · Total de estudios: 0</p>
                 </div>
@@ -574,9 +836,22 @@
               <div class="kpi-sub" id="kpi-comm-status">Pendiente: S/ 0.00</div>
             </div>
 
+            <div class="kpi-card danger">
+              <div class="kpi-header">
+                <span class="kpi-title">Egresos / Gastos</span>
+                <div class="kpi-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="kpi-value" style="color: var(--danger-600);" id="kpi-total-expenses">S/ 0.00</div>
+              <div class="kpi-sub" id="kpi-expenses-split">Efec: S/ 0.00 · Yape: S/ 0.00</div>
+            </div>
+
             <div class="kpi-card emerald">
               <div class="kpi-header">
-                <span class="kpi-title">Utilidad Neta BioDent</span>
+                <span class="kpi-title">Utilidad Neta Real</span>
                 <div class="kpi-icon">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -584,7 +859,7 @@
                 </div>
               </div>
               <div class="kpi-value" style="color: var(--brand-emerald-700);" id="kpi-net-profit">S/ 0.00</div>
-              <div class="kpi-sub" id="kpi-profit-margin">Producción - Comisiones (0%)</div>
+              <div class="kpi-sub" id="kpi-profit-margin">Producción - Comisiones - Egresos (0%)</div>
             </div>
           </div>
 
@@ -754,7 +1029,7 @@
               </div>
               <div class="card-body">
                 <form onsubmit="saveTariffsConfig(event)">
-                  <div class="form-row">
+                  <div class="form-row" data-tariff-row="Panorámica">
                     <div class="form-group">
                       <label class="form-label">P. Panorámica - Precio (S/)</label>
                       <input type="number" step="0.5" id="cfg-price-panoramica" class="form-control" required />
@@ -765,7 +1040,7 @@
                     </div>
                   </div>
 
-                  <div class="form-row">
+                  <div class="form-row" data-tariff-row="Cefalométrica">
                     <div class="form-group">
                       <label class="form-label">Cefalométrica - Precio (S/)</label>
                       <input type="number" step="0.5" id="cfg-price-cefalometrica" class="form-control" required />
@@ -776,7 +1051,7 @@
                     </div>
                   </div>
 
-                  <div class="form-row">
+                  <div class="form-row" data-tariff-row="Periapical">
                     <div class="form-group">
                       <label class="form-label">Periapical - Precio (S/)</label>
                       <input type="number" step="0.5" id="cfg-price-periapical" class="form-control" required />
@@ -787,7 +1062,7 @@
                     </div>
                   </div>
 
-                  <div class="form-row">
+                  <div class="form-row" data-tariff-row="Tomografía Cone Beam">
                     <div class="form-group">
                       <label class="form-label">Tomografía Cone Beam - Precio (S/)</label>
                       <input type="number" step="0.5" id="cfg-price-conebeam" class="form-control" required />
@@ -922,6 +1197,68 @@
     </div>
   </div>
 
+  <!-- MODAL DE EDICIÓN DE EGRESO / GASTO -->
+  <div class="modal-backdrop" id="edit-expense-modal">
+    <div class="modal-box" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3>Editar Egreso / Gasto</h3>
+        <button class="icon-btn" onclick="closeModal('edit-expense-modal')">✕</button>
+      </div>
+      <form id="edit-expense-form" onsubmit="handleUpdateExpense(event)">
+        <div class="modal-body">
+          <input type="hidden" id="edit-exp-id" />
+          <div class="form-group">
+            <label class="form-label">Fecha y Hora (Escriba DD/MM/AAAA)</label>
+            <div class="dmy-control" data-target="edit-exp-datetime" data-has-time="true">
+              <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('edit-exp-datetime')" onblur="onDmyTextBlur('edit-exp-datetime')" />
+              <input type="time" class="dmy-time" aria-label="Hora" onchange="onDmyTimeChange('edit-exp-datetime')" />
+              <button type="button" class="dmy-cal-btn" onclick="openNativePicker('edit-exp-datetime')" title="Abrir calendario">📅</button>
+              <input type="datetime-local" id="edit-exp-datetime" class="dmy-native-hidden" required onchange="syncDmyFromInput('edit-exp-datetime')" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Concepto / Descripción</label>
+            <input type="text" id="edit-exp-concept" class="form-control" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Categoría</label>
+              <select id="edit-exp-category" class="form-control" required>
+                <option value="Insumos">🧪 Insumos / Materiales</option>
+                <option value="Servicios">💡 Servicios (Luz, Agua, Internet)</option>
+                <option value="Mantenimiento">🔧 Mantenimiento de Equipos</option>
+                <option value="Personal">👤 Personal / Apoyo</option>
+                <option value="Movilidad">🚕 Movilidad / Envíos</option>
+                <option value="Otros">📦 Otros Gastos</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Método de Pago</label>
+              <select id="edit-exp-payment" class="form-control" required>
+                <option value="Efectivo">💵 Efectivo (Caja)</option>
+                <option value="Yape">📱 Yape</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Monto (S/)</label>
+              <input type="number" step="0.50" min="0.50" id="edit-exp-amount" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Observación / Nota</label>
+              <input type="text" id="edit-exp-note" class="form-control" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('edit-expense-modal')">Cancelar</button>
+          <button type="submit" class="btn btn-danger">Guardar Egreso</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL RÁPIDO PARA EDITAR PRECIOS DE LOS EXÁMENES -->
   <div class="modal-backdrop" id="tariffs-modal">
     <div class="modal-box" style="max-width: 480px;">
@@ -931,7 +1268,7 @@
       </div>
       <form onsubmit="handleQuickTariffsSave(event)">
         <div class="modal-body">
-          <div class="form-row">
+          <div class="form-row" data-tariff-row="Panorámica">
             <div class="form-group">
               <label class="form-label">P. Panorámica - Precio (S/)</label>
               <input type="number" step="0.5" id="modal-price-panoramica" class="form-control" required />
@@ -942,7 +1279,7 @@
             </div>
           </div>
 
-          <div class="form-row">
+          <div class="form-row" data-tariff-row="Cefalométrica">
             <div class="form-group">
               <label class="form-label">Cefalométrica - Precio (S/)</label>
               <input type="number" step="0.5" id="modal-price-cefalometrica" class="form-control" required />
@@ -953,7 +1290,7 @@
             </div>
           </div>
 
-          <div class="form-row">
+          <div class="form-row" data-tariff-row="Periapical">
             <div class="form-group">
               <label class="form-label">Periapical - Precio (S/)</label>
               <input type="number" step="0.5" id="modal-price-periapical" class="form-control" required />
@@ -964,7 +1301,7 @@
             </div>
           </div>
 
-          <div class="form-row">
+          <div class="form-row" data-tariff-row="Tomografía Cone Beam">
             <div class="form-group">
               <label class="form-label">Tomografía Cone Beam - Precio (S/)</label>
               <input type="number" step="0.5" id="modal-price-conebeam" class="form-control" required />

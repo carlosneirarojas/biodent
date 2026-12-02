@@ -3,16 +3,98 @@
  * Almacenamiento 100% Local: LocalStorage + Espejo en IndexedDB sin dependencias externas
  */
 
-const STORAGE_KEYS = {
-  RECORDS: 'biodent_records_v2',
-  SAFEGUARD_RECORDS: 'biodent_records_safeguard_v2',
-  DOCTORS: 'biodent_doctors_v2',
-  PROVINCES: 'biodent_provinces_v2',
-  TARIFFS: 'biodent_tariffs_v2',
-  CLOUD_UPDATED_AT: 'biodent_cloud_updated_at_v2'
+const SYSTEM_MODES = {
+  tomografias: {
+    key: 'tomografias',
+    title: 'BioDent Tomografías',
+    subtitle: 'Tomografías Cone Beam 3D',
+    pageTitle: 'BioDent Tomografías | Control de Tomografías, Comisiones y Egresos',
+    badgeClass: 'tomografias',
+    allowedPlates: ['Tomografía Cone Beam'],
+    defaultPlate: 'Tomografía Cone Beam',
+    firebaseUrl: 'https://biodent-sistema-default-rtdb.firebaseio.com/biodent_tomografias_v1.json',
+    idbPrefix: 'tomo_',
+    filePrefix: 'BioDent_Tomografias',
+    storageKeys: {
+      RECORDS: 'biodent_tomo_records_v1',
+      SAFEGUARD_RECORDS: 'biodent_tomo_records_safeguard_v1',
+      EXPENSES: 'biodent_tomo_expenses_v1',
+      SAFEGUARD_EXPENSES: 'biodent_tomo_expenses_safeguard_v1',
+      DELETED_IDS: 'biodent_tomo_deleted_ids_v1',
+      DELETED_EXPENSE_IDS: 'biodent_tomo_deleted_expense_ids_v1',
+      DOCTORS: 'biodent_tomo_doctors_v1',
+      PROVINCES: 'biodent_tomo_provinces_v1',
+      TARIFFS: 'biodent_tomo_tariffs_v1',
+      CLOUD_UPDATED_AT: 'biodent_tomo_cloud_updated_at_v1',
+      CLEARED_AT: 'biodent_tomo_cleared_at_v1'
+    }
+  },
+  radiografias: {
+    key: 'radiografias',
+    title: 'BioDent Radiografías',
+    subtitle: 'Panorámica y Cefalométrica',
+    pageTitle: 'BioDent Radiografías | Control de Radiografías, Comisiones y Egresos',
+    badgeClass: 'radiografias',
+    allowedPlates: ['Panorámica', 'Cefalométrica'],
+    defaultPlate: 'Panorámica',
+    firebaseUrl: 'https://biodent-sistema-default-rtdb.firebaseio.com/biodent_radiografias_v1.json',
+    idbPrefix: 'radio_',
+    filePrefix: 'BioDent_Radiografias',
+    storageKeys: {
+      RECORDS: 'biodent_radio_records_v1',
+      SAFEGUARD_RECORDS: 'biodent_radio_records_safeguard_v1',
+      EXPENSES: 'biodent_radio_expenses_v1',
+      SAFEGUARD_EXPENSES: 'biodent_radio_expenses_safeguard_v1',
+      DELETED_IDS: 'biodent_radio_deleted_ids_v1',
+      DELETED_EXPENSE_IDS: 'biodent_radio_deleted_expense_ids_v1',
+      DOCTORS: 'biodent_radio_doctors_v1',
+      PROVINCES: 'biodent_radio_provinces_v1',
+      TARIFFS: 'biodent_radio_tariffs_v1',
+      CLOUD_UPDATED_AT: 'biodent_radio_cloud_updated_at_v1',
+      CLEARED_AT: 'biodent_radio_cleared_at_v1'
+    }
+  },
+  general: {
+    key: 'general',
+    title: 'BioDent General (Histórico)',
+    subtitle: 'Sistema Unificado',
+    pageTitle: 'BioDent General | Sistema Unificado Histórico',
+    badgeClass: 'general',
+    allowedPlates: ['Panorámica', 'Cefalométrica', 'Periapical', 'Tomografía Cone Beam'],
+    defaultPlate: 'Panorámica',
+    firebaseUrl: 'https://biodent-sistema-default-rtdb.firebaseio.com/biodent_cloud_v2.json',
+    idbPrefix: '',
+    filePrefix: 'BioDent_General',
+    storageKeys: {
+      RECORDS: 'biodent_records_v2',
+      SAFEGUARD_RECORDS: 'biodent_records_safeguard_v2',
+      EXPENSES: 'biodent_expenses_v2',
+      SAFEGUARD_EXPENSES: 'biodent_expenses_safeguard_v2',
+      DELETED_IDS: 'biodent_deleted_ids_v2',
+      DELETED_EXPENSE_IDS: 'biodent_deleted_expense_ids_v2',
+      DOCTORS: 'biodent_doctors_v2',
+      PROVINCES: 'biodent_provinces_v2',
+      TARIFFS: 'biodent_tariffs_v2',
+      CLOUD_UPDATED_AT: 'biodent_cloud_updated_at_v2',
+      CLEARED_AT: 'biodent_cleared_at_v2'
+    }
+  }
 };
 
-const FIREBASE_DB_URL = 'https://biodent-sistema-default-rtdb.firebaseio.com/biodent_cloud_v2.json';
+let activeSystemMode = null; // 'tomografias' | 'radiografias' | 'general' | null (landing)
+
+function getActiveModeConfig() {
+  return SYSTEM_MODES[activeSystemMode] || SYSTEM_MODES.tomografias;
+}
+
+function getStorageKeys() {
+  return getActiveModeConfig().storageKeys;
+}
+
+function getFirebaseUrl() {
+  return getActiveModeConfig().firebaseUrl;
+}
+
 let isSyncingCloud = false;
 let isPushingCloud = false;
 let pendingCloudPush = false;
@@ -42,16 +124,156 @@ const DEFAULT_TARIFFS = {
 let state = {
   records: [],
   deletedIds: [],
+  expenses: [],
+  deletedExpenseIds: [],
   doctors: [],
   provinces: [],
   tariffs: { ...DEFAULT_TARIFFS },
   selectedPlates: ['Panorámica'],
   editSelectedPlates: ['Panorámica'],
-  dateFilterMode: 'month', // 'today' | 'week' | 'month' | 'all' | 'custom'
+  dateFilterMode: 'all', // 'today' | 'week' | 'month' | 'all' | 'custom'
   customStartDate: '',
   customEndDate: '',
-  pendingDeleteId: null
+  pendingDeleteId: null,
+  pendingDeleteType: 'record' // 'record' | 'expense'
 };
+
+/* ==========================================================================
+   0. PORTAL LANDING Y ENRUTAMIENTO MULTI-SISTEMA (TOMOGRAFÍAS / RADIOGRAFÍAS / OCULTO)
+   ========================================================================== */
+
+function resolveInitialModeFromURL() {
+  const params = new URLSearchParams(window.location.search);
+  const rawParam = (params.get('modo') || params.get('sistema') || params.get('acceso') || '').trim().toLowerCase();
+  const rawHash = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
+  const token = rawParam || rawHash;
+
+  if (token === 'general' || token === 'oculto' || token === 'completo' || token === 'historico') {
+    return 'general';
+  }
+  if (token === 'tomografias' || token === 'tomografia' || token === 'tomo') {
+    return 'tomografias';
+  }
+  if (token === 'radiografias' || token === 'radiografia' || token === 'rx' || token === 'radio') {
+    return 'radiografias';
+  }
+  return null;
+}
+
+function updateURLForMode(modeKey) {
+  try {
+    const url = new URL(window.location.href);
+    if (modeKey) {
+      url.searchParams.set('modo', modeKey);
+    } else {
+      url.searchParams.delete('modo');
+      url.searchParams.delete('sistema');
+      url.searchParams.delete('acceso');
+      url.hash = '';
+    }
+    window.history.replaceState({}, '', url.toString());
+  } catch (_) {}
+}
+
+function applyModeUI() {
+  const cfg = getActiveModeConfig();
+  document.title = cfg.pageTitle;
+
+  const sideTitle = document.getElementById('sidebar-brand-title');
+  const sideSub = document.getElementById('sidebar-brand-subtitle');
+  if (sideTitle) sideTitle.textContent = 'BioDent';
+  if (sideSub) sideSub.textContent = cfg.subtitle;
+
+  const cashBadge = document.getElementById('cash-system-badge');
+  if (cashBadge) {
+    cashBadge.textContent = cfg.title;
+    cashBadge.className = `mode-pill-badge ${cfg.badgeClass}`;
+  }
+
+  // Filtrar tarjetas de selección de placas (Formulario principal y Modal de Edición)
+  const plateSelector = document.getElementById('plate-selector-cards');
+  if (plateSelector) {
+    plateSelector.style.gridTemplateColumns =
+      cfg.allowedPlates.length === 1 ? '1fr' : 'repeat(2, 1fr)';
+  }
+  const editPlateSelector = document.getElementById('edit-plate-selector-cards');
+  if (editPlateSelector) {
+    editPlateSelector.style.gridTemplateColumns =
+      cfg.allowedPlates.length === 1 ? '1fr' : 'repeat(2, 1fr)';
+  }
+
+  document.querySelectorAll('#plate-selector-cards .plate-option, #edit-plate-selector-cards .plate-option').forEach((card) => {
+    const allowed = cfg.allowedPlates.includes(card.dataset.plate);
+    card.style.display = allowed ? '' : 'none';
+  });
+
+  // Filtrar selector de filtro de placa en la tabla principal
+  const filterPlate = document.getElementById('filter-plate');
+  if (filterPlate) {
+    const plateLabels = {
+      'Panorámica': 'P. Panorámica',
+      'Cefalométrica': 'Cefalométrica',
+      'Periapical': 'Periapical',
+      'Tomografía Cone Beam': 'Tomografía Cone Beam'
+    };
+    if (cfg.allowedPlates.length === 1) {
+      filterPlate.style.display = 'none';
+      filterPlate.value = 'ALL';
+    } else {
+      filterPlate.style.display = '';
+      filterPlate.innerHTML =
+        `<option value="ALL">Todas las Placas</option>` +
+        cfg.allowedPlates
+          .map((p) => `<option value="${escapeHTML(p)}">${escapeHTML(plateLabels[p] || p)}</option>`)
+          .join('');
+    }
+  }
+
+  // Filtrar filas del tarifario (Vista Utilidades y Modal de Precios)
+  document.querySelectorAll('[data-tariff-row]').forEach((row) => {
+    const plate = row.getAttribute('data-tariff-row');
+    row.style.display = cfg.allowedPlates.includes(plate) ? '' : 'none';
+  });
+
+  // Resetear búsqueda/filtros al cambiar de sistema
+  resetAllTableFiltersForImport();
+  const expSearch = document.getElementById('exp-search-input');
+  if (expSearch) expSearch.value = '';
+  const expCat = document.getElementById('exp-filter-category');
+  if (expCat) expCat.value = 'ALL';
+  const expPay = document.getElementById('exp-filter-payment');
+  if (expPay) expPay.value = 'ALL';
+}
+
+function enterSystemMode(modeKey) {
+  if (!SYSTEM_MODES[modeKey]) return;
+  activeSystemMode = modeKey;
+  isSyncingCloud = false;
+  isPushingCloud = false;
+  pendingCloudPush = false;
+
+  updateURLForMode(modeKey);
+  document.getElementById('landing-portal')?.classList.remove('open');
+
+  applyModeUI();
+  loadStateFromStorage();
+  initDmyControls();
+  populateDatalists();
+  resetOrderForm();
+  resetExpenseForm();
+  switchView('view-operations');
+  updateCloudBadgeUI('syncing', '🔄 Sincronizando...');
+  pullFromCloudDatabase(true);
+}
+
+function openLandingPortal() {
+  activeSystemMode = null;
+  updateURLForMode(null);
+  document.getElementById('sidebar')?.classList.remove('open');
+  document.getElementById('landing-portal')?.classList.add('open');
+  document.title = 'BioDent | Portal de Sistemas de Tomografías y Radiografías';
+  checkAndUpdateLicenseUI(false);
+}
 
 /* ==========================================================================
    1. PERSISTENCIA LOCAL (LocalStorage + Respaldo Asíncrono en IndexedDB)
@@ -69,8 +291,9 @@ function initIndexedDBMirror() {
 }
 
 function mirrorToIndexedDB() {
-  if (!window.indexedDB) return;
+  if (!window.indexedDB || !activeSystemMode) return;
   try {
+    const cfg = getActiveModeConfig();
     const req = window.indexedDB.open('BioDentOfflineDB', 1);
     req.onsuccess = (e) => {
       const db = e.target.result;
@@ -79,13 +302,14 @@ function mirrorToIndexedDB() {
       const payload = {
         updatedAt: new Date().toISOString(),
         records: state.records,
+        expenses: state.expenses,
         doctors: state.doctors,
         provinces: state.provinces,
         tariffs: state.tariffs
       };
-      store.put({ id: 'latest_backup', ...payload });
-      if (Array.isArray(state.records) && state.records.length > 0) {
-        store.put({ id: 'last_non_empty_backup', ...payload });
+      store.put({ id: `${cfg.idbPrefix}latest_backup`, ...payload });
+      if ((Array.isArray(state.records) && state.records.length > 0) || (Array.isArray(state.expenses) && state.expenses.length > 0)) {
+        store.put({ id: `${cfg.idbPrefix}last_non_empty_backup`, ...payload });
       }
     };
   } catch (_) {
@@ -94,33 +318,40 @@ function mirrorToIndexedDB() {
 }
 
 function tryRecoverFromIndexedDB() {
-  if (!window.indexedDB) return;
+  if (!window.indexedDB || !activeSystemMode) return;
   try {
+    const cfg = getActiveModeConfig();
+    const modeAtCall = activeSystemMode;
     const req = window.indexedDB.open('BioDentOfflineDB', 1);
     req.onsuccess = (e) => {
+      if (activeSystemMode !== modeAtCall) return;
       const db = e.target.result;
       if (!db.objectStoreNames.contains('snapshots')) return;
       const tx = db.transaction('snapshots', 'readonly');
       const store = tx.objectStore('snapshots');
-      const getNonEmpty = store.get('last_non_empty_backup');
+      const getNonEmpty = store.get(`${cfg.idbPrefix}last_non_empty_backup`);
       getNonEmpty.onsuccess = () => {
+        if (activeSystemMode !== modeAtCall) return;
         const snap = getNonEmpty.result;
         if (snap && Array.isArray(snap.records) && snap.records.length > 0 && state.records.length === 0) {
           state.records = snap.records;
+          if (Array.isArray(snap.expenses) && state.expenses.length === 0) state.expenses = snap.expenses;
           if (Array.isArray(snap.doctors) && snap.doctors.length > 0) state.doctors = snap.doctors;
           if (Array.isArray(snap.provinces) && snap.provinces.length > 0) state.provinces = snap.provinces;
-          saveStateToStorage();
+          saveStateToStorage(false);
           populateDatalists();
           renderAll();
         } else {
-          const getLatest = store.get('latest_backup');
+          const getLatest = store.get(`${cfg.idbPrefix}latest_backup`);
           getLatest.onsuccess = () => {
+            if (activeSystemMode !== modeAtCall) return;
             const latest = getLatest.result;
             if (latest && Array.isArray(latest.records) && latest.records.length > 0 && state.records.length === 0) {
               state.records = latest.records;
+              if (Array.isArray(latest.expenses) && state.expenses.length === 0) state.expenses = latest.expenses;
               if (Array.isArray(latest.doctors) && latest.doctors.length > 0) state.doctors = latest.doctors;
               if (Array.isArray(latest.provinces) && latest.provinces.length > 0) state.provinces = latest.provinces;
-              saveStateToStorage();
+              saveStateToStorage(false);
               populateDatalists();
               renderAll();
             }
@@ -132,20 +363,25 @@ function tryRecoverFromIndexedDB() {
 }
 
 function loadStateFromStorage() {
+  const KEYS = getStorageKeys();
   try {
     // Limpiar claves antiguas de prueba v1 si existieran
     localStorage.removeItem('biodent_records_v1');
     localStorage.removeItem('biodent_doctors_v1');
     localStorage.removeItem('biodent_initialized_v1');
 
-    const savedDoctors = localStorage.getItem(STORAGE_KEYS.DOCTORS);
-    const savedProvinces = localStorage.getItem(STORAGE_KEYS.PROVINCES);
-    const savedTariffs = localStorage.getItem(STORAGE_KEYS.TARIFFS);
-    const savedRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
-    const safeguardRecords = localStorage.getItem(STORAGE_KEYS.SAFEGUARD_RECORDS);
-    const savedDeleted = localStorage.getItem('biodent_deleted_ids_v2');
+    const savedDoctors = localStorage.getItem(KEYS.DOCTORS);
+    const savedProvinces = localStorage.getItem(KEYS.PROVINCES);
+    const savedTariffs = localStorage.getItem(KEYS.TARIFFS);
+    const savedRecords = localStorage.getItem(KEYS.RECORDS);
+    const safeguardRecords = localStorage.getItem(KEYS.SAFEGUARD_RECORDS);
+    const savedDeleted = localStorage.getItem(KEYS.DELETED_IDS);
+    const savedExpenses = localStorage.getItem(KEYS.EXPENSES);
+    const safeguardExpenses = localStorage.getItem(KEYS.SAFEGUARD_EXPENSES);
+    const savedDeletedExp = localStorage.getItem(KEYS.DELETED_EXPENSE_IDS);
 
     state.deletedIds = savedDeleted ? JSON.parse(savedDeleted) : [];
+    state.deletedExpenseIds = savedDeletedExp ? JSON.parse(savedDeletedExp) : [];
 
     state.doctors = savedDoctors ? JSON.parse(savedDoctors) : [...DEFAULT_DOCTORS];
     state.provinces = savedProvinces ? JSON.parse(savedProvinces) : [...DEFAULT_PROVINCES];
@@ -163,6 +399,15 @@ function loadStateFromStorage() {
     }
     state.records = Array.isArray(parsedRecords) ? parsedRecords : [];
 
+    let parsedExpenses = savedExpenses ? JSON.parse(savedExpenses) : [];
+    if ((!Array.isArray(parsedExpenses) || parsedExpenses.length === 0) && safeguardExpenses) {
+      const parsedSafeExp = JSON.parse(safeguardExpenses);
+      if (Array.isArray(parsedSafeExp) && parsedSafeExp.length > 0) {
+        parsedExpenses = parsedSafeExp;
+      }
+    }
+    state.expenses = Array.isArray(parsedExpenses) ? parsedExpenses : [];
+
     if (state.records.length === 0) {
       tryRecoverFromIndexedDB();
     }
@@ -172,6 +417,9 @@ function loadStateFromStorage() {
     state.provinces = [...DEFAULT_PROVINCES];
     state.tariffs = { ...DEFAULT_TARIFFS };
     state.records = [];
+    state.expenses = [];
+    state.deletedIds = [];
+    state.deletedExpenseIds = [];
   }
 }
 
@@ -197,30 +445,38 @@ function updateCloudBadgeUI(status, text) {
 }
 
 async function pushToCloudDatabase(isExplicitClear = false) {
+  if (!activeSystemMode) return;
   if (!navigator.onLine) {
     pendingCloudPush = true;
     updateCloudBadgeUI('offline');
     return;
   }
+  const KEYS = getStorageKeys();
+  const dbUrl = getFirebaseUrl();
+  const modeAtCall = activeSystemMode;
+
   isPushingCloud = true;
   try {
     updateCloudBadgeUI('syncing');
     const nowTs = Date.now();
-    localStorage.setItem(STORAGE_KEYS.CLOUD_UPDATED_AT, String(nowTs));
+    localStorage.setItem(KEYS.CLOUD_UPDATED_AT, String(nowTs));
     const payload = {
       updatedAt: nowTs,
-      clearedAt: isExplicitClear ? nowTs : Number(localStorage.getItem('biodent_cleared_at_v2') || 0),
+      clearedAt: isExplicitClear ? nowTs : Number(localStorage.getItem(KEYS.CLEARED_AT) || 0),
       records: state.records,
       deletedIds: state.deletedIds || [],
+      expenses: state.expenses || [],
+      deletedExpenseIds: state.deletedExpenseIds || [],
       doctors: state.doctors,
       provinces: state.provinces,
       tariffs: state.tariffs
     };
-    const res = await fetch(FIREBASE_DB_URL, {
+    const res = await fetch(dbUrl, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+    if (activeSystemMode !== modeAtCall) return;
     if (res.ok) {
       pendingCloudPush = false;
       updateCloudBadgeUI('online', `☁️ Nube Sincronizada (${state.records.length})`);
@@ -237,23 +493,36 @@ async function pushToCloudDatabase(isExplicitClear = false) {
 }
 
 async function pullFromCloudDatabase(isInitialBoot = false) {
+  if (!activeSystemMode) return;
   if (!navigator.onLine || isSyncingCloud || isPushingCloud) {
     if (!navigator.onLine) updateCloudBadgeUI('offline');
     return;
   }
+  const KEYS = getStorageKeys();
+  const dbUrl = getFirebaseUrl();
+  const modeAtCall = activeSystemMode;
+
   isSyncingCloud = true;
   try {
-    const res = await fetch(`${FIREBASE_DB_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(`${dbUrl}?t=${Date.now()}`, { cache: 'no-store' });
+    if (activeSystemMode !== modeAtCall) {
+      isSyncingCloud = false;
+      return;
+    }
     if (!res.ok) {
       updateCloudBadgeUI('offline');
       isSyncingCloud = false;
       return;
     }
     const cloudData = await res.json();
+    if (activeSystemMode !== modeAtCall) {
+      isSyncingCloud = false;
+      return;
+    }
 
     // Si la nube aún está vacía pero esta PC tiene datos, subirlos inmediatamente a la nube
-    if (!cloudData || (!Array.isArray(cloudData.records) && state.records.length > 0)) {
-      if (state.records.length > 0 || state.doctors.length > 0) {
+    if (!cloudData || (!Array.isArray(cloudData.records) && !Array.isArray(cloudData.expenses) && (state.records.length > 0 || state.expenses.length > 0))) {
+      if (state.records.length > 0 || state.expenses.length > 0 || state.doctors.length > 0) {
         isSyncingCloud = false;
         await pushToCloudDatabase(false);
         return;
@@ -265,15 +534,18 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
 
     const cloudUpdatedAt = Number(cloudData.updatedAt || 0);
     const cloudClearedAt = Number(cloudData.clearedAt || 0);
-    const localClearedAt = Number(localStorage.getItem('biodent_cleared_at_v2') || 0);
+    const localClearedAt = Number(localStorage.getItem(KEYS.CLEARED_AT) || 0);
     const cloudRecords = Array.isArray(cloudData.records) ? cloudData.records : [];
+    const cloudExpenses = Array.isArray(cloudData.expenses) ? cloudData.expenses : [];
 
     // Si en otro dispositivo se dio clic en "Dejar en Cero" explícitamente
-    if (cloudClearedAt > localClearedAt && cloudRecords.length === 0 && cloudUpdatedAt === cloudClearedAt) {
-      localStorage.setItem('biodent_cleared_at_v2', String(cloudClearedAt));
-      localStorage.setItem(STORAGE_KEYS.CLOUD_UPDATED_AT, String(cloudUpdatedAt));
-      localStorage.removeItem(STORAGE_KEYS.SAFEGUARD_RECORDS);
+    if (cloudClearedAt > localClearedAt && cloudRecords.length === 0 && cloudExpenses.length === 0 && cloudUpdatedAt === cloudClearedAt) {
+      localStorage.setItem(KEYS.CLEARED_AT, String(cloudClearedAt));
+      localStorage.setItem(KEYS.CLOUD_UPDATED_AT, String(cloudUpdatedAt));
+      localStorage.removeItem(KEYS.SAFEGUARD_RECORDS);
+      localStorage.removeItem(KEYS.SAFEGUARD_EXPENSES);
       state.records = [];
+      state.expenses = [];
       state.doctors = Array.isArray(cloudData.doctors) ? cloudData.doctors : [];
       state.provinces = Array.isArray(cloudData.provinces) ? cloudData.provinces : [...DEFAULT_PROVINCES];
       if (cloudData.tariffs) state.tariffs = { ...DEFAULT_TARIFFS, ...cloudData.tariffs };
@@ -285,11 +557,11 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
       return;
     }
 
-    // Unir IDs eliminados y registros de la nube + registros locales para que ningún dispositivo pierda pacientes
+    // Unir IDs eliminados y registros de la nube + registros locales
     const cloudDeleted = Array.isArray(cloudData.deletedIds) ? cloudData.deletedIds : [];
     const deletedSet = new Set([...(state.deletedIds || []), ...cloudDeleted]);
     state.deletedIds = Array.from(deletedSet);
-    localStorage.setItem('biodent_deleted_ids_v2', JSON.stringify(state.deletedIds));
+    localStorage.setItem(KEYS.DELETED_IDS, JSON.stringify(state.deletedIds));
 
     const mergedMap = new Map();
     state.records.forEach((r) => {
@@ -298,15 +570,37 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
     cloudRecords.forEach((r) => {
       if (r && r.id && !deletedSet.has(r.id)) mergedMap.set(r.id, r);
     });
-
     const mergedRecords = Array.from(mergedMap.values()).sort((a, b) =>
       (b.datetime || '').localeCompare(a.datetime || '')
     );
 
-    const hadFewerLocal = state.records.length !== mergedRecords.length || isInitialBoot;
-    const cloudHasFewer = cloudRecords.length < mergedRecords.length;
+    // Unir IDs eliminados y egresos de la nube + egresos locales
+    const cloudDeletedExp = Array.isArray(cloudData.deletedExpenseIds) ? cloudData.deletedExpenseIds : [];
+    const deletedExpSet = new Set([...(state.deletedExpenseIds || []), ...cloudDeletedExp]);
+    state.deletedExpenseIds = Array.from(deletedExpSet);
+    localStorage.setItem(KEYS.DELETED_EXPENSE_IDS, JSON.stringify(state.deletedExpenseIds));
+
+    const mergedExpMap = new Map();
+    state.expenses.forEach((ex) => {
+      if (ex && ex.id && !deletedExpSet.has(ex.id)) mergedExpMap.set(ex.id, ex);
+    });
+    cloudExpenses.forEach((ex) => {
+      if (ex && ex.id && !deletedExpSet.has(ex.id)) mergedExpMap.set(ex.id, ex);
+    });
+    const mergedExpenses = Array.from(mergedExpMap.values()).sort((a, b) =>
+      (b.datetime || '').localeCompare(a.datetime || '')
+    );
+
+    const hadChanges =
+      state.records.length !== mergedRecords.length ||
+      state.expenses.length !== mergedExpenses.length ||
+      isInitialBoot;
+    const cloudNeedsPush =
+      cloudRecords.length < mergedRecords.length ||
+      cloudExpenses.length < mergedExpenses.length;
 
     state.records = mergedRecords;
+    state.expenses = mergedExpenses;
 
     if (Array.isArray(cloudData.doctors)) {
       cloudData.doctors.forEach((d) => ensureCatalogEntry(state.doctors, d));
@@ -319,18 +613,17 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
       if (state.tariffs['Periapical']) state.tariffs['Periapical'].commission = 0;
     }
 
-    localStorage.setItem(STORAGE_KEYS.CLOUD_UPDATED_AT, String(Math.max(cloudUpdatedAt, Date.now())));
+    localStorage.setItem(KEYS.CLOUD_UPDATED_AT, String(Math.max(cloudUpdatedAt, Date.now())));
     saveStateToStorage(false);
     populateDatalists();
 
-    // Si hay registros en total pero el filtro de fecha actual ("Este Mes"/"Hoy") los oculta, mostrar "Todos los Registros"
     if (state.records.length > 0 && getRecordsForPeriod().length === 0) {
       setDateRangeFilter('all');
-    } else if (hadFewerLocal) {
+    } else if (hadChanges) {
       renderAll();
     }
 
-    if (pendingCloudPush || cloudHasFewer) {
+    if (pendingCloudPush || cloudNeedsPush) {
       isSyncingCloud = false;
       await pushToCloudDatabase(false);
       return;
@@ -345,6 +638,7 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
 }
 
 function forceCloudSyncNow() {
+  if (!activeSystemMode) return;
   if (pendingCloudPush) {
     pushToCloudDatabase(false);
   } else {
@@ -353,13 +647,19 @@ function forceCloudSyncNow() {
 }
 
 function saveStateToStorage(syncCloud = true) {
-  localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(state.records));
+  if (!activeSystemMode) return;
+  const KEYS = getStorageKeys();
+  localStorage.setItem(KEYS.RECORDS, JSON.stringify(state.records));
   if (Array.isArray(state.records) && state.records.length > 0) {
-    localStorage.setItem(STORAGE_KEYS.SAFEGUARD_RECORDS, JSON.stringify(state.records));
+    localStorage.setItem(KEYS.SAFEGUARD_RECORDS, JSON.stringify(state.records));
   }
-  localStorage.setItem(STORAGE_KEYS.DOCTORS, JSON.stringify(state.doctors));
-  localStorage.setItem(STORAGE_KEYS.PROVINCES, JSON.stringify(state.provinces));
-  localStorage.setItem(STORAGE_KEYS.TARIFFS, JSON.stringify(state.tariffs));
+  localStorage.setItem(KEYS.EXPENSES, JSON.stringify(state.expenses));
+  if (Array.isArray(state.expenses) && state.expenses.length > 0) {
+    localStorage.setItem(KEYS.SAFEGUARD_EXPENSES, JSON.stringify(state.expenses));
+  }
+  localStorage.setItem(KEYS.DOCTORS, JSON.stringify(state.doctors));
+  localStorage.setItem(KEYS.PROVINCES, JSON.stringify(state.provinces));
+  localStorage.setItem(KEYS.TARIFFS, JSON.stringify(state.tariffs));
   mirrorToIndexedDB();
   if (syncCloud) {
     pushToCloudDatabase(false);
@@ -367,20 +667,28 @@ function saveStateToStorage(syncCloud = true) {
 }
 
 function resetAllDataToZero() {
-  if (!confirm('¿Está seguro de dejar todo el sistema en CERO (eliminar todos los registros y doctores de prueba)?')) {
+  const cfg = getActiveModeConfig();
+  if (!confirm(`¿Está seguro de dejar en CERO únicamente "${cfg.title}" (eliminar todos sus registros, egresos y doctores)?`)) {
     return;
   }
+  const KEYS = getStorageKeys();
   state.records = [];
+  state.expenses = [];
+  state.deletedIds = [];
+  state.deletedExpenseIds = [];
   state.doctors = [];
   state.provinces = [...DEFAULT_PROVINCES];
   const nowTs = Date.now();
-  localStorage.setItem('biodent_cleared_at_v2', String(nowTs));
-  localStorage.removeItem(STORAGE_KEYS.SAFEGUARD_RECORDS);
+  localStorage.setItem(KEYS.CLEARED_AT, String(nowTs));
+  localStorage.removeItem(KEYS.SAFEGUARD_RECORDS);
+  localStorage.removeItem(KEYS.SAFEGUARD_EXPENSES);
+  localStorage.removeItem(KEYS.DELETED_IDS);
+  localStorage.removeItem(KEYS.DELETED_EXPENSE_IDS);
   saveStateToStorage(false);
   pushToCloudDatabase(true);
   populateDatalists();
   renderAll();
-  showToast('Sistema reiniciado en CERO en este equipo y en la nube.');
+  showToast(`${cfg.title} reiniciado en CERO en este equipo y en la nube.`);
 }
 
 /* ==========================================================================
@@ -815,8 +1123,13 @@ function clearDoctorFilter() {
    ========================================================================== */
 
 function applySelectedPlatesToForm() {
-  if (!Array.isArray(state.selectedPlates) || state.selectedPlates.length === 0) {
-    state.selectedPlates = ['Panorámica'];
+  const cfg = getActiveModeConfig();
+  if (!Array.isArray(state.selectedPlates)) {
+    state.selectedPlates = [cfg.defaultPlate];
+  }
+  state.selectedPlates = state.selectedPlates.filter((p) => cfg.allowedPlates.includes(p));
+  if (state.selectedPlates.length === 0) {
+    state.selectedPlates = [cfg.defaultPlate];
   }
 
   // Ordenar según orden canónico
@@ -962,11 +1275,12 @@ function updateNetPreview() {
 }
 
 function resetOrderForm() {
+  const cfg = getActiveModeConfig();
   setNowToDateTimeInput('inp-datetime');
   document.getElementById('inp-patient').value = '';
   document.getElementById('inp-doctor').value = '';
   document.getElementById('inp-province').value = '';
-  selectPlateType('Panorámica', true);
+  selectPlateType(cfg.defaultPlate, true);
   selectPaymentMethod('Efectivo');
   selectFormCommissionStatus(false);
 }
@@ -989,7 +1303,7 @@ function handleSaveOrder(e) {
   const province = document.getElementById('inp-province').value.trim();
   const plateTypes = Array.isArray(state.selectedPlates) && state.selectedPlates.length > 0
     ? [...state.selectedPlates]
-    : ['Panorámica'];
+    : [getActiveModeConfig().defaultPlate];
   const plateType = plateTypes.join(' + ');
   const onlyPeriapical = isPlateListOnlyPeriapical(plateTypes);
   const amount = parseFloat(document.getElementById('inp-amount').value) || 0;
@@ -1053,8 +1367,9 @@ function handleSaveOrder(e) {
    ========================================================================== */
 
 function syncEditPlatesUI(recalculateTotals = false) {
+  const cfg = getActiveModeConfig();
   if (!Array.isArray(state.editSelectedPlates) || state.editSelectedPlates.length === 0) {
-    state.editSelectedPlates = ['Panorámica'];
+    state.editSelectedPlates = [cfg.defaultPlate];
   }
   state.editSelectedPlates.sort(
     (a, b) => CANONICAL_PLATES_ORDER.indexOf(a) - CANONICAL_PLATES_ORDER.indexOf(b)
@@ -1194,7 +1509,7 @@ function handleUpdateOrder(e) {
   const province = document.getElementById('edit-province').value.trim();
   const plateTypes = Array.isArray(state.editSelectedPlates) && state.editSelectedPlates.length > 0
     ? [...state.editSelectedPlates]
-    : ['Panorámica'];
+    : [getActiveModeConfig().defaultPlate];
   const plateType = plateTypes.join(' + ');
   const onlyPeriapical = isPlateListOnlyPeriapical(plateTypes);
   const paymentMethod = document.getElementById('edit-payment').value;
@@ -1246,17 +1561,45 @@ function openDeleteModal(id) {
   const rec = state.records.find((r) => r.id === id);
   if (!rec) return;
   state.pendingDeleteId = id;
+  state.pendingDeleteType = 'record';
   document.getElementById('delete-modal-text').innerHTML =
     `¿Está seguro de eliminar el registro de <strong>${escapeHTML(rec.patient)}</strong> (${escapeHTML(rec.plateType)} - ${formatCurrency(rec.amount)})?`;
   document.getElementById('delete-modal').classList.add('open');
 }
 
+function openDeleteExpenseModal(id) {
+  const exp = state.expenses.find((ex) => ex.id === id);
+  if (!exp) return;
+  state.pendingDeleteId = id;
+  state.pendingDeleteType = 'expense';
+  document.getElementById('delete-modal-text').innerHTML =
+    `¿Está seguro de eliminar el egreso <strong>${escapeHTML(exp.concept)}</strong> (${escapeHTML(exp.category)} - ${formatCurrency(exp.amount)})?`;
+  document.getElementById('delete-modal').classList.add('open');
+}
+
 document.getElementById('confirm-delete-btn').addEventListener('click', () => {
   if (!state.pendingDeleteId) return;
+  const KEYS = getStorageKeys();
+  if (state.pendingDeleteType === 'expense') {
+    if (!Array.isArray(state.deletedExpenseIds)) state.deletedExpenseIds = [];
+    if (!state.deletedExpenseIds.includes(state.pendingDeleteId)) {
+      state.deletedExpenseIds.push(state.pendingDeleteId);
+      localStorage.setItem(KEYS.DELETED_EXPENSE_IDS, JSON.stringify(state.deletedExpenseIds));
+    }
+    state.expenses = state.expenses.filter((ex) => ex.id !== state.pendingDeleteId);
+    state.pendingDeleteId = null;
+    state.pendingDeleteType = 'record';
+    saveStateToStorage();
+    closeModal('delete-modal');
+    renderAll();
+    showToast('Egreso eliminado correctamente.');
+    return;
+  }
+
   if (!Array.isArray(state.deletedIds)) state.deletedIds = [];
   if (!state.deletedIds.includes(state.pendingDeleteId)) {
     state.deletedIds.push(state.pendingDeleteId);
-    localStorage.setItem('biodent_deleted_ids_v2', JSON.stringify(state.deletedIds));
+    localStorage.setItem(KEYS.DELETED_IDS, JSON.stringify(state.deletedIds));
   }
   state.records = state.records.filter((r) => r.id !== state.pendingDeleteId);
   state.pendingDeleteId = null;
@@ -1265,6 +1608,254 @@ document.getElementById('confirm-delete-btn').addEventListener('click', () => {
   renderAll();
   showToast('Registro eliminado.');
 });
+
+/* ==========================================================================
+   5B. MÓDULO DE EGRESOS / GASTOS (CRUD, FILTROS, TABLA Y EXPORTACIÓN CSV)
+   ========================================================================== */
+
+function getExpensesForPeriod() {
+  return (state.expenses || [])
+    .filter(isRecordWithinSelectedDateRange)
+    .sort((a, b) => (b.datetime || '').localeCompare(a.datetime || ''));
+}
+
+function getFilteredExpensesForTable() {
+  const periodExpenses = getExpensesForPeriod();
+  const q = (document.getElementById('exp-search-input')?.value || '').trim().toLowerCase();
+  const catFilter = document.getElementById('exp-filter-category')?.value || 'ALL';
+  const payFilter = document.getElementById('exp-filter-payment')?.value || 'ALL';
+
+  return periodExpenses.filter((ex) => {
+    if (catFilter !== 'ALL' && ex.category !== catFilter) return false;
+    if (payFilter !== 'ALL' && ex.paymentMethod !== payFilter) return false;
+    if (q) {
+      const hay = `${ex.concept} ${ex.category} ${ex.note || ''} ${ex.paymentMethod}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function resetExpenseForm() {
+  setNowToDateTimeInput('exp-datetime');
+  const concept = document.getElementById('exp-concept');
+  if (concept) concept.value = '';
+  const cat = document.getElementById('exp-category');
+  if (cat) cat.value = 'Insumos';
+  const amt = document.getElementById('exp-amount');
+  if (amt) amt.value = '';
+  const pay = document.getElementById('exp-payment');
+  if (pay) pay.value = 'Efectivo';
+  const note = document.getElementById('exp-note');
+  if (note) note.value = '';
+}
+
+function handleSaveExpense(e) {
+  e.preventDefault();
+  const datetime = document.getElementById('exp-datetime').value || getLocalNowISOString();
+  const concept = document.getElementById('exp-concept').value.trim();
+  const category = document.getElementById('exp-category').value || 'Otros';
+  const amount = parseFloat(document.getElementById('exp-amount').value) || 0;
+  const paymentMethod = document.getElementById('exp-payment').value || 'Efectivo';
+  const note = (document.getElementById('exp-note')?.value || '').trim();
+
+  if (!concept || amount <= 0) {
+    showToast('Ingrese un concepto y un monto válido mayor a 0.', true);
+    return;
+  }
+
+  const newExpense = {
+    id: 'EGR-' + Date.now(),
+    datetime,
+    concept,
+    category,
+    amount,
+    paymentMethod,
+    note
+  };
+
+  if (!Array.isArray(state.expenses)) state.expenses = [];
+  state.expenses.unshift(newExpense);
+  saveStateToStorage();
+  resetExpenseForm();
+  renderAll();
+  showToast(`Egreso registrado: ${concept} (${formatCurrency(amount)})`);
+}
+
+function openEditExpenseModal(id) {
+  const exp = (state.expenses || []).find((ex) => ex.id === id);
+  if (!exp) return;
+
+  document.getElementById('edit-exp-id').value = exp.id;
+  document.getElementById('edit-exp-datetime').value = exp.datetime;
+  syncDmyFromInput('edit-exp-datetime');
+  document.getElementById('edit-exp-concept').value = exp.concept || '';
+  document.getElementById('edit-exp-category').value = exp.category || 'Otros';
+  document.getElementById('edit-exp-payment').value = exp.paymentMethod || 'Efectivo';
+  document.getElementById('edit-exp-amount').value = exp.amount || 0;
+  document.getElementById('edit-exp-note').value = exp.note || '';
+
+  document.getElementById('edit-expense-modal').classList.add('open');
+}
+
+function handleUpdateExpense(e) {
+  e.preventDefault();
+  const id = document.getElementById('edit-exp-id').value;
+  const idx = (state.expenses || []).findIndex((ex) => ex.id === id);
+  if (idx === -1) return;
+
+  const concept = document.getElementById('edit-exp-concept').value.trim();
+  const amount = parseFloat(document.getElementById('edit-exp-amount').value) || 0;
+  if (!concept || amount <= 0) {
+    showToast('Ingrese un concepto y un monto válido mayor a 0.', true);
+    return;
+  }
+
+  state.expenses[idx] = {
+    ...state.expenses[idx],
+    datetime: document.getElementById('edit-exp-datetime').value || getLocalNowISOString(),
+    concept,
+    category: document.getElementById('edit-exp-category').value || 'Otros',
+    paymentMethod: document.getElementById('edit-exp-payment').value || 'Efectivo',
+    amount,
+    note: (document.getElementById('edit-exp-note')?.value || '').trim()
+  };
+
+  saveStateToStorage();
+  closeModal('edit-expense-modal');
+  renderAll();
+  showToast('Egreso actualizado correctamente.');
+}
+
+function renderExpensesView(periodExpenses) {
+  let totalExp = 0;
+  let expEfec = 0;
+  let expYape = 0;
+
+  periodExpenses.forEach((ex) => {
+    const amt = Number(ex.amount) || 0;
+    totalExp += amt;
+    if (ex.paymentMethod === 'Yape') expYape += amt;
+    else expEfec += amt;
+  });
+
+  const kpiTot = document.getElementById('exp-kpi-total');
+  if (kpiTot) kpiTot.textContent = formatCurrency(totalExp);
+  const kpiCnt = document.getElementById('exp-kpi-count');
+  if (kpiCnt) kpiCnt.textContent = `${periodExpenses.length} egreso(s) en el periodo`;
+  const kpiEf = document.getElementById('exp-kpi-efectivo');
+  if (kpiEf) kpiEf.textContent = formatCurrency(expEfec);
+  const kpiYp = document.getElementById('exp-kpi-yape');
+  if (kpiYp) kpiYp.textContent = formatCurrency(expYape);
+
+  const filtered = getFilteredExpensesForTable();
+  const subtitle = document.getElementById('expenses-table-subtitle');
+  if (subtitle) {
+    subtitle.textContent = `${filtered.length} egreso(s) encontrados en "${getPeriodLabelText()}"`;
+  }
+
+  const tbody = document.getElementById('expenses-tbody');
+  const tfoot = document.getElementById('expenses-tfoot');
+  if (!tbody || !tfoot) return;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7">
+          <div class="empty-state">
+            <strong>No se encontraron egresos registrados en este filtro</strong>
+            <p>Registre un egreso en el formulario superior o cambie el rango de fechas.</p>
+          </div>
+        </td>
+      </tr>
+    `;
+    tfoot.innerHTML = '';
+    return;
+  }
+
+  let sumFiltered = 0;
+  tbody.innerHTML = filtered
+    .map((ex) => {
+      const amt = Number(ex.amount) || 0;
+      sumFiltered += amt;
+      const payBadge =
+        ex.paymentMethod === 'Yape'
+          ? `<span class="badge badge-yape">📱 Yape</span>`
+          : `<span class="badge badge-efectivo">💵 Efectivo</span>`;
+
+      return `
+        <tr>
+          <td style="white-space: nowrap; font-size: 0.8rem; color: var(--slate-600);">${formatReadableDateTime(ex.datetime)}</td>
+          <td><strong>${escapeHTML(ex.concept)}</strong></td>
+          <td><span class="badge badge-expense-cat">${escapeHTML(ex.category)}</span></td>
+          <td>${payBadge}</td>
+          <td style="font-size: 0.82rem; color: var(--slate-600);">${escapeHTML(ex.note || '—')}</td>
+          <td style="text-align: right; font-weight: 800; color: var(--danger-600);">- ${formatCurrency(amt)}</td>
+          <td style="text-align: center;">
+            <div class="row-actions" style="justify-content: center;">
+              <button class="icon-btn edit" onclick="openEditExpenseModal('${ex.id}')" title="Editar egreso">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button class="icon-btn delete" onclick="openDeleteExpenseModal('${ex.id}')" title="Eliminar egreso">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  tfoot.innerHTML = `
+    <tr>
+      <td colspan="5" style="text-align: right;">TOTAL EGRESOS FILTRADOS (${filtered.length} registros):</td>
+      <td style="text-align: right; color: var(--danger-600);">- ${formatCurrency(sumFiltered)}</td>
+      <td></td>
+    </tr>
+  `;
+}
+
+function exportExpensesCSV() {
+  const expenses = getFilteredExpensesForTable();
+  if (expenses.length === 0) {
+    showToast('No hay egresos en la tabla actual para exportar.', true);
+    return;
+  }
+
+  const headers = ['ID Egreso', 'Fecha y Hora', 'Concepto', 'Categoria', 'Metodo de Pago', 'Observacion', 'Monto (S/)'];
+  const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+  const rows = expenses.map((ex) =>
+    [
+      escapeCSV(ex.id),
+      escapeCSV(formatReadableDateTime(ex.datetime)),
+      escapeCSV(ex.concept),
+      escapeCSV(ex.category),
+      escapeCSV(ex.paymentMethod),
+      escapeCSV(ex.note || ''),
+      (Number(ex.amount) || 0).toFixed(2)
+    ].join(',')
+  );
+
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const datePart = getLocalNowISOString().slice(0, 10);
+  const cfg = getActiveModeConfig();
+  a.href = url;
+  a.download = `${cfg.filePrefix}_Egresos_${datePart}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  showToast(`Reporte de Egresos Excel (CSV) exportado (${expenses.length} registros).`);
+}
 
 function toggleCommissionStatus(id) {
   const rec = state.records.find((r) => r.id === id);
@@ -1381,17 +1972,22 @@ function getPeriodLabelText() {
 }
 
 function renderAll() {
+  if (!activeSystemMode) return;
   const periodRecords = getRecordsForPeriod();
+  const periodExpenses = getExpensesForPeriod();
   const tableRecords = getFilteredRecordsForTable();
 
   document.getElementById('nav-count-records').textContent = periodRecords.length;
+  const navExpCount = document.getElementById('nav-count-expenses');
+  if (navExpCount) navExpCount.textContent = periodExpenses.length;
   document.getElementById('active-period-label').textContent = `Mostrando: ${getPeriodLabelText()}`;
 
-  renderKPIs(periodRecords);
+  renderKPIs(periodRecords, periodExpenses);
   renderDoctorFilterBanner(periodRecords);
   renderMainTable(tableRecords);
-  renderCashClosing(periodRecords);
-  renderAnalyticsDashboard(periodRecords);
+  renderExpensesView(periodExpenses);
+  renderCashClosing(periodRecords, periodExpenses);
+  renderAnalyticsDashboard(periodRecords, periodExpenses);
   renderDoctorsCommissionsView(periodRecords);
 }
 
@@ -1442,7 +2038,7 @@ function renderDoctorFilterBanner(periodRecords) {
   `;
 }
 
-function renderKPIs(records) {
+function renderKPIs(records, expenses = []) {
   let totalProd = 0;
   let totalComm = 0;
   let pendingComm = 0;
@@ -1452,7 +2048,6 @@ function renderKPIs(records) {
   let countEfectivo = 0;
   let countYape = 0;
   let countMixto = 0;
-
   let totalStudiesCount = 0;
 
   records.forEach((r) => {
@@ -1475,7 +2070,17 @@ function renderKPIs(records) {
     else countEfectivo++;
   });
 
-  const netProfit = totalProd - totalComm;
+  let totalExpenses = 0;
+  let expEfectivo = 0;
+  let expYape = 0;
+  expenses.forEach((ex) => {
+    const amt = Number(ex.amount) || 0;
+    totalExpenses += amt;
+    if (ex.paymentMethod === 'Yape') expYape += amt;
+    else expEfectivo += amt;
+  });
+
+  const netProfit = totalProd - totalComm - totalExpenses;
   const marginPct = totalProd > 0 ? ((netProfit / totalProd) * 100).toFixed(1) : '0.0';
 
   document.getElementById('kpi-total-prod').textContent = formatCurrency(totalProd);
@@ -1484,8 +2089,16 @@ function renderKPIs(records) {
   document.getElementById('kpi-pay-counts').textContent = `${countEfectivo} Efec · ${countYape} Yape · ${countMixto} Mixto`;
   document.getElementById('kpi-total-comm').textContent = formatCurrency(totalComm);
   document.getElementById('kpi-comm-status').textContent = `Pendiente: ${formatCurrency(pendingComm)} | Cancelado: ${formatCurrency(paidComm)}`;
-  document.getElementById('kpi-net-profit').textContent = formatCurrency(netProfit);
-  document.getElementById('kpi-profit-margin').textContent = `Utilidad Neta (${marginPct}% de margen)`;
+
+  const kpiExp = document.getElementById('kpi-total-expenses');
+  if (kpiExp) kpiExp.textContent = formatCurrency(totalExpenses);
+  const kpiExpSplit = document.getElementById('kpi-expenses-split');
+  if (kpiExpSplit) kpiExpSplit.textContent = `${expenses.length} gastos · Efec: ${formatCurrency(expEfectivo)} | Yape: ${formatCurrency(expYape)}`;
+
+  const netEl = document.getElementById('kpi-net-profit');
+  netEl.textContent = formatCurrency(netProfit);
+  netEl.style.color = netProfit >= 0 ? 'var(--brand-emerald-700)' : 'var(--danger-600)';
+  document.getElementById('kpi-profit-margin').textContent = `Prod. - Comisiones - Egresos (${marginPct}%)`;
 }
 
 function getPlateBadgeClass(plateType) {
@@ -1620,7 +2233,8 @@ function renderMainTable(records) {
    7. MÓDULO 3: CIERRE DE CAJA Y PRODUCCIÓN TOTAL DEL DÍA / PERIODO
    ========================================================================== */
 
-function renderCashClosing(records) {
+function renderCashClosing(records, expenses = []) {
+  const cfg = getActiveModeConfig();
   const reportTitleEl = document.getElementById('cash-report-title');
   if (reportTitleEl) {
     reportTitleEl.textContent = getSmartReportTitle();
@@ -1637,12 +2251,30 @@ function renderCashClosing(records) {
   let mixtoCnt = 0;
   let totalPlatesCount = 0;
 
-  const byPlate = {
+  let totalExpenses = 0;
+  let expEfectivo = 0;
+  let expYape = 0;
+  expenses.forEach((ex) => {
+    const amt = Number(ex.amount) || 0;
+    totalExpenses += amt;
+    if (ex.paymentMethod === 'Yape') expYape += amt;
+    else expEfectivo += amt;
+  });
+
+  const plateMeta = {
     'Tomografía Cone Beam': { label: 'Tomografía', count: 0, amount: 0, comm: 0, color: 'var(--brand-emerald-700)', bg: 'var(--brand-emerald-50)' },
     'Panorámica': { label: 'P. Panorámica', count: 0, amount: 0, comm: 0, color: 'var(--med-blue-700)', bg: 'var(--med-blue-50)' },
     'Cefalométrica': { label: 'Cefalométrica', count: 0, amount: 0, comm: 0, color: '#0f766e', bg: '#f0fdfa' },
     'Periapical': { label: 'Periapical', count: 0, amount: 0, comm: 0, color: '#4338ca', bg: '#eef2ff' }
   };
+
+  const byPlate = {};
+  const preferredOrder = ['Tomografía Cone Beam', 'Panorámica', 'Cefalométrica', 'Periapical'];
+  preferredOrder.forEach((k) => {
+    if (cfg.allowedPlates.includes(k)) {
+      byPlate[k] = { ...plateMeta[k] };
+    }
+  });
 
   const byDoctor = {};
 
@@ -1667,7 +2299,9 @@ function renderCashClosing(records) {
     const shares = getRecordPlateShares(r);
     shares.forEach((sh) => {
       if (!byPlate[sh.plate]) {
-        byPlate[sh.plate] = { label: sh.plate, count: 0, amount: 0, comm: 0, color: 'var(--slate-800)', bg: 'var(--slate-50)' };
+        byPlate[sh.plate] = plateMeta[sh.plate]
+          ? { ...plateMeta[sh.plate] }
+          : { label: sh.plate, count: 0, amount: 0, comm: 0, color: 'var(--slate-800)', bg: 'var(--slate-50)' };
       }
       byPlate[sh.plate].count++;
       byPlate[sh.plate].amount += sh.amount;
@@ -1685,54 +2319,70 @@ function renderCashClosing(records) {
   });
 
   document.getElementById('cash-period-subtitle').textContent =
-    `Periodo evaluado: ${getPeriodLabelText()} · Total de estudios: ${totalPlatesCount}`;
+    `Periodo evaluado: ${getPeriodLabelText()} · Estudios: ${totalPlatesCount} · Egresos: ${expenses.length}`;
 
-  // Resumen superior destacado de cantidades de exámenes (Tomografía, P. Panorámica, Cefalométrica, Periapical)
+  // Resumen superior destacado de cantidades de exámenes (+ Egresos en Tomografías/Radiografías)
   const countsStrip = document.getElementById('cash-exam-counts-strip');
   if (countsStrip) {
-    const orderedKeys = ['Tomografía Cone Beam', 'Panorámica', 'Cefalométrica', 'Periapical'];
-    countsStrip.innerHTML = orderedKeys
-      .map((key) => {
-        const item = byPlate[key] || { label: key, count: 0, amount: 0, color: 'var(--slate-800)', bg: 'var(--slate-50)' };
-        return `
-          <div class="report-exam-count-card" style="background: ${item.bg};">
-            <div>
-              <span class="exam-label" style="color: ${item.color};">${escapeHTML(item.label)}</span>
-              <div class="exam-sub">Total: ${formatCurrency(item.amount)}</div>
-            </div>
-            <div class="exam-qty" style="color: ${item.color};">${item.count}</div>
+    const stripCards = Object.entries(byPlate).map(([, item]) => `
+      <div class="report-exam-count-card" style="background: ${item.bg};">
+        <div>
+          <span class="exam-label" style="color: ${item.color};">${escapeHTML(item.label)}</span>
+          <div class="exam-sub">Total: ${formatCurrency(item.amount)}</div>
+        </div>
+        <div class="exam-qty" style="color: ${item.color};">${item.count}</div>
+      </div>
+    `);
+
+    if (cfg.key !== 'general' || expenses.length > 0) {
+      stripCards.push(`
+        <div class="report-exam-count-card" style="background: #fef2f2; border-color: #fecaca;">
+          <div>
+            <span class="exam-label" style="color: var(--danger-600);">Egresos / Gastos</span>
+            <div class="exam-sub">Total: - ${formatCurrency(totalExpenses)}</div>
           </div>
-        `;
-      })
-      .join('');
+          <div class="exam-qty" style="color: var(--danger-600);">${expenses.length}</div>
+        </div>
+      `);
+    }
+
+    const colClass = stripCards.length <= 2 ? 'cols-2' : stripCards.length === 3 ? 'cols-3' : 'cols-4';
+    countsStrip.className = `report-exam-counts-grid ${colClass}`;
+    countsStrip.innerHTML = stripCards.join('');
   }
 
-  const netProfit = totalProd - totalComm;
+  const netProfit = totalProd - totalComm - totalExpenses;
 
   // 1. Balance Financiero
   document.getElementById('cash-financial-summary').innerHTML = `
     <div class="breakdown-item">
       <span><strong>Producción Total Cobrada</strong></span>
-      <strong style="font-size: 1.1rem; color: var(--med-blue-800);">${formatCurrency(totalProd)}</strong>
+      <strong style="font-size: 1.08rem; color: var(--med-blue-800);">${formatCurrency(totalProd)}</strong>
     </div>
     <div class="breakdown-item">
       <span><strong>(-) Total Comisiones a Doctores</strong><br><small style="color: var(--slate-500);">Canceladas: ${formatCurrency(paidComm)} | Pendientes: ${formatCurrency(pendingComm)}</small></span>
-      <strong style="font-size: 1.05rem; color: var(--amber-600);">- ${formatCurrency(totalComm)}</strong>
+      <strong style="font-size: 1.02rem; color: var(--amber-600);">- ${formatCurrency(totalComm)}</strong>
+    </div>
+    <div class="breakdown-item" style="background: #fef2f2; border-color: #fecaca;">
+      <span><strong style="color: #991b1b;">(-) Total Egresos / Gastos</strong><br><small style="color: #7f1d1d;">${expenses.length} registro(s) · Efec: ${formatCurrency(expEfectivo)} | Yape: ${formatCurrency(expYape)}</small></span>
+      <strong style="font-size: 1.02rem; color: var(--danger-600);">- ${formatCurrency(totalExpenses)}</strong>
     </div>
     <div class="breakdown-item" style="background: var(--brand-emerald-50); border-color: var(--brand-emerald-100);">
-      <span><strong style="color: var(--brand-emerald-900);">(=) Utilidad Neta (Producción - Comisiones)</strong></span>
-      <strong style="font-size: 1.25rem; color: var(--brand-emerald-700);">${formatCurrency(netProfit)}</strong>
+      <span><strong style="color: var(--brand-emerald-900);">(=) Utilidad Neta Real</strong><br><small style="color: var(--brand-emerald-800);">Producción - Comisiones - Egresos</small></span>
+      <strong style="font-size: 1.22rem; color: ${netProfit >= 0 ? 'var(--brand-emerald-700)' : 'var(--danger-600)'};">${formatCurrency(netProfit)}</strong>
     </div>
   `;
 
-  // 2. Desglose por Método de Pago (incluyendo proporción de pagos mixtos)
+  // 2. Desglose por Método de Pago (incluyendo descuento de egresos por medio de pago)
   const efecPct = totalProd > 0 ? Math.round((efectivoAmt / totalProd) * 100) : 0;
   const yapePct = totalProd > 0 ? Math.round((yapeAmt / totalProd) * 100) : 0;
+  const netCashBox = efectivoAmt - paidComm - expEfectivo;
+  const netYapeBox = yapeAmt - expYape;
 
   document.getElementById('cash-payment-breakdown').innerHTML = `
     <div class="breakdown-item" style="flex-direction: column; align-items: stretch;">
       <div style="display: flex; justify-content: space-between;">
-        <span><strong>💵 Total en Efectivo</strong> (${efectivoCnt} directos + ${mixtoCnt} mixtos)</span>
+        <span><strong>💵 Ingresos en Efectivo</strong> (${efectivoCnt} directos + ${mixtoCnt} mixtos)</span>
         <strong style="color: var(--brand-emerald-700);">${formatCurrency(efectivoAmt)} (${efecPct}%)</strong>
       </div>
       <div class="progress-bar-wrap">
@@ -1742,7 +2392,7 @@ function renderCashClosing(records) {
 
     <div class="breakdown-item" style="flex-direction: column; align-items: stretch;">
       <div style="display: flex; justify-content: space-between;">
-        <span><strong>📱 Total en Yape</strong> (${yapeCnt} directos + ${mixtoCnt} mixtos)</span>
+        <span><strong>📱 Ingresos en Yape</strong> (${yapeCnt} directos + ${mixtoCnt} mixtos)</span>
         <strong style="color: var(--yape-purple);">${formatCurrency(yapeAmt)} (${yapePct}%)</strong>
       </div>
       <div class="progress-bar-wrap">
@@ -1751,8 +2401,13 @@ function renderCashClosing(records) {
     </div>
 
     <div class="breakdown-item">
-      <span><strong>Efectivo Físico Neto en Caja</strong><br><small style="color: var(--slate-500);">Efectivo - Comisiones Canceladas</small></span>
-      <strong style="white-space: nowrap; font-size: 1.05rem; color: var(--slate-900);">${formatCurrency(efectivoAmt - paidComm)}</strong>
+      <span><strong>Efectivo Físico Neto en Caja</strong><br><small style="color: var(--slate-500);">Efectivo - Comisiones Canceladas - Egresos Efec.</small></span>
+      <strong style="white-space: nowrap; font-size: 1.05rem; color: ${netCashBox >= 0 ? 'var(--slate-900)' : 'var(--danger-600)'};">${formatCurrency(netCashBox)}</strong>
+    </div>
+
+    <div class="breakdown-item">
+      <span><strong>Yape Neto en Cuenta</strong><br><small style="color: var(--slate-500);">Ingresos Yape - Egresos Yape</small></span>
+      <strong style="white-space: nowrap; font-size: 1.05rem; color: ${netYapeBox >= 0 ? 'var(--yape-purple)' : 'var(--danger-600)'};">${formatCurrency(netYapeBox)}</strong>
     </div>
   `;
 
@@ -1809,7 +2464,8 @@ function renderCashClosing(records) {
    8. MÓDULO 4: REPORTES AVANZADOS Y ESTADÍSTICAS (DASHBOARD ANALÍTICO)
    ========================================================================== */
 
-function renderAnalyticsDashboard(records) {
+function renderAnalyticsDashboard(records, expenses = []) {
+  const cfg = getActiveModeConfig();
   // 1. Ranking de Doctores
   const docMap = {};
   records.forEach((r) => {
@@ -1863,12 +2519,10 @@ function renderAnalyticsDashboard(records) {
     'Tomografía Cone Beam': '#059669'
   };
 
-  const plateCounts = {
-    'Panorámica': { count: 0, amount: 0 },
-    'Cefalométrica': { count: 0, amount: 0 },
-    'Periapical': { count: 0, amount: 0 },
-    'Tomografía Cone Beam': { count: 0, amount: 0 }
-  };
+  const plateCounts = {};
+  cfg.allowedPlates.forEach((p) => {
+    plateCounts[p] = { count: 0, amount: 0 };
+  });
 
   let totalPlates = 0;
   records.forEach((r) => {
@@ -1960,22 +2614,34 @@ function renderAnalyticsDashboard(records) {
       .join('');
   }
 
-  // 4. Métricas Financieras de Rendimiento
+  // 4. Métricas Financieras de Rendimiento (incluye descuento de Egresos diarios)
   let totalAmt = 0;
   let totalComm = 0;
+  let totalExp = 0;
   const byDay = {};
 
   records.forEach((r) => {
     const amt = Number(r.amount) || 0;
-    const com = Number(r.commission) || 0;
+    const com = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
     totalAmt += amt;
     totalComm += com;
     const dayKey = (r.datetime || '').slice(0, 10);
     if (dayKey) {
-      if (!byDay[dayKey]) byDay[dayKey] = { prod: 0, net: 0, count: 0 };
+      if (!byDay[dayKey]) byDay[dayKey] = { prod: 0, exp: 0, net: 0, count: 0 };
       byDay[dayKey].prod += amt;
       byDay[dayKey].net += amt - com;
       byDay[dayKey].count++;
+    }
+  });
+
+  expenses.forEach((ex) => {
+    const amt = Number(ex.amount) || 0;
+    totalExp += amt;
+    const dayKey = (ex.datetime || '').slice(0, 10);
+    if (dayKey) {
+      if (!byDay[dayKey]) byDay[dayKey] = { prod: 0, exp: 0, net: 0, count: 0 };
+      byDay[dayKey].exp += amt;
+      byDay[dayKey].net -= amt;
     }
   });
 
@@ -1992,9 +2658,9 @@ function renderAnalyticsDashboard(records) {
       </div>
       <div class="breakdown-item">
         <div>
-          <span style="font-size: 0.76rem; color: var(--slate-500);">Retención Neta (Post-Comisión)</span>
+          <span style="font-size: 0.76rem; color: var(--slate-500);">Retención Neta (Post-Comisión y Egresos)</span>
           <div style="font-size: 1.15rem; font-weight: 800; color: var(--brand-emerald-700);">
-            ${totalAmt > 0 ? (((totalAmt - totalComm) / totalAmt) * 100).toFixed(1) : '0.0'}%
+            ${totalAmt > 0 ? (((totalAmt - totalComm - totalExp) / totalAmt) * 100).toFixed(1) : '0.0'}%
           </div>
         </div>
       </div>
@@ -2009,11 +2675,11 @@ function renderAnalyticsDashboard(records) {
               <div class="breakdown-item" style="margin-bottom: 0.5rem;">
                 <div>
                   <strong>📅 ${formatYMDToDMY(day)}</strong>
-                  <span style="font-size: 0.78rem; color: var(--slate-500); margin-left: 0.5rem;">(${d.count} estudios)</span>
+                  <span style="font-size: 0.78rem; color: var(--slate-500); margin-left: 0.5rem;">(${d.count} estudios${d.exp > 0 ? ` · Egr: ${formatCurrency(d.exp)}` : ''})</span>
                 </div>
                 <div style="text-align: right;">
                   <span style="font-size: 0.8rem; color: var(--slate-600);">Bruto: ${formatCurrency(d.prod)}</span> ·
-                  <strong style="color: var(--brand-emerald-700);">Neto: ${formatCurrency(d.net)}</strong>
+                  <strong style="color: ${d.net >= 0 ? 'var(--brand-emerald-700)' : 'var(--danger-600)'};">Neto: ${formatCurrency(d.net)}</strong>
                 </div>
               </div>
             `
@@ -2071,14 +2737,21 @@ function renderDoctorsCommissionsView(records) {
     return;
   }
 
+  const cfg = getActiveModeConfig();
   tbody.innerHTML = rows
-    .map(
-      ([doc, info]) => `
+    .map(([doc, info]) => {
+      let platesDetail = `Pan: ${info.pan} · Cef: ${info.cef} · Per: ${info.per} · Tomo: ${info.cone}`;
+      if (cfg.key === 'tomografias') {
+        platesDetail = `Tomografía: ${info.cone}`;
+      } else if (cfg.key === 'radiografias') {
+        platesDetail = `Pan: ${info.pan} · Cef: ${info.cef}`;
+      }
+      return `
       <tr>
         <td><strong>${escapeHTML(doc)}</strong></td>
         <td style="text-align: center;"><strong>${info.count}</strong></td>
         <td style="font-size: 0.8rem; color: var(--slate-600);">
-          Pan: ${info.pan} · Cef: ${info.cef} · Per: ${info.per} · Tomo: ${info.cone}
+          ${platesDetail}
         </td>
         <td style="text-align: right; font-weight: 700;">${formatCurrency(info.prod)}</td>
         <td style="text-align: right; color: var(--brand-emerald-700); font-weight: 700;">${formatCurrency(info.paid)}</td>
@@ -2094,8 +2767,8 @@ function renderDoctorsCommissionsView(records) {
           </div>
         </td>
       </tr>
-    `
-    )
+    `;
+    })
     .join('');
 }
 
@@ -2107,13 +2780,16 @@ function exportBackupJSON() {
   if (!Array.isArray(state.records) || state.records.length === 0) {
     loadStateFromStorage();
   }
+  const cfg = getActiveModeConfig();
 
   const payload = {
-    system: 'BioDent Tomografías - Control de Radiología y Comisiones',
+    system: `${cfg.title} - Control y Gestión de Radiología, Comisiones y Egresos`,
+    mode: cfg.key,
     author: 'By. Carlos Neira',
-    version: '1.2',
+    version: '2.0',
     exportedAt: new Date().toISOString(),
     records: state.records,
+    expenses: state.expenses || [],
     doctors: state.doctors,
     provinces: state.provinces,
     tariffs: state.tariffs
@@ -2124,13 +2800,13 @@ function exportBackupJSON() {
   const a = document.createElement('a');
   const datePart = getLocalNowISOString().slice(0, 10);
   a.href = url;
-  a.download = `BioDent_Backup_${datePart}.json`;
+  a.download = `${cfg.filePrefix}_Backup_${datePart}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  showToast(`Copia de seguridad JSON descargada (${state.records.length} registros).`);
+  showToast(`Backup JSON descargado (${state.records.length} órdenes, ${(state.expenses || []).length} egresos).`);
 }
 
 function triggerImportJSON() {
@@ -2286,6 +2962,7 @@ function handleImportJSONFile(event) {
     try {
       const rawText = String(e.target.result || '').trim();
       let importedRecords = [];
+      let importedExpenses = [];
       let importedDoctors = [];
       let importedProvinces = [];
       let importedTariffs = null;
@@ -2308,12 +2985,25 @@ function handleImportJSONFile(event) {
         }
 
         importedRecords = rawList.map((r, idx) => normalizeImportedRecord(r, idx)).filter(Boolean);
+        if (Array.isArray(data.expenses)) {
+          importedExpenses = data.expenses
+            .filter((ex) => ex && typeof ex === 'object')
+            .map((ex, idx) => ({
+              id: String(ex.id || `EGR-IMP-${Date.now()}-${idx}`),
+              datetime: normalizeDateTimeString(ex.datetime || ex.fecha),
+              concept: String(ex.concept || ex.concepto || 'Egreso').trim(),
+              category: String(ex.category || ex.categoria || 'Otros').trim(),
+              amount: parseFloat(ex.amount ?? ex.monto ?? 0) || 0,
+              paymentMethod: String(ex.paymentMethod || ex.pago || 'Efectivo').trim(),
+              note: String(ex.note || ex.nota || '').trim()
+            }));
+        }
         if (Array.isArray(data.doctors)) importedDoctors = data.doctors;
         if (Array.isArray(data.provinces)) importedProvinces = data.provinces;
         if (data.tariffs && typeof data.tariffs === 'object') importedTariffs = data.tariffs;
       }
 
-      if (importedRecords.length === 0) {
+      if (importedRecords.length === 0 && importedExpenses.length === 0) {
         tryRecoverFromIndexedDB();
         showToast(
           `⚠️ El archivo de respaldo seleccionado está vacío (0 registros). No se borraron sus datos actuales.`,
@@ -2322,10 +3012,17 @@ function handleImportJSONFile(event) {
         return;
       }
 
+      const KEYS = getStorageKeys();
       const importedIdSet = new Set(importedRecords.map((r) => r.id));
       if (Array.isArray(state.deletedIds)) {
         state.deletedIds = state.deletedIds.filter((id) => !importedIdSet.has(id));
-        localStorage.setItem('biodent_deleted_ids_v2', JSON.stringify(state.deletedIds));
+        localStorage.setItem(KEYS.DELETED_IDS, JSON.stringify(state.deletedIds));
+      }
+
+      const importedExpIdSet = new Set(importedExpenses.map((ex) => ex.id));
+      if (Array.isArray(state.deletedExpenseIds)) {
+        state.deletedExpenseIds = state.deletedExpenseIds.filter((id) => !importedExpIdSet.has(id));
+        localStorage.setItem(KEYS.DELETED_EXPENSE_IDS, JSON.stringify(state.deletedExpenseIds));
       }
 
       // Combinar registros existentes con los importados sin duplicar para no perder órdenes nuevas
@@ -2342,6 +3039,20 @@ function handleImportJSONFile(event) {
       state.records = Array.from(existingById.values()).sort((a, b) =>
         (b.datetime || '').localeCompare(a.datetime || '')
       );
+
+      // Combinar egresos existentes con los importados
+      if (importedExpenses.length > 0) {
+        const existingExpById = new Map();
+        (state.expenses || []).forEach((ex) => {
+          if (ex && ex.id) existingExpById.set(ex.id, ex);
+        });
+        importedExpenses.forEach((ex) => {
+          existingExpById.set(ex.id, ex);
+        });
+        state.expenses = Array.from(existingExpById.values()).sort((a, b) =>
+          (b.datetime || '').localeCompare(a.datetime || '')
+        );
+      }
 
       importedDoctors.forEach((d) => ensureCatalogEntry(state.doctors, d));
       importedProvinces.forEach((p) => ensureCatalogEntry(state.provinces, p));
@@ -2431,8 +3142,9 @@ function exportFilteredCSV() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const datePart = getLocalNowISOString().slice(0, 10);
+  const cfg = getActiveModeConfig();
   a.href = url;
-  a.download = `BioDent_Reporte_${datePart}.csv`;
+  a.download = `${cfg.filePrefix}_Reporte_${datePart}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -2453,26 +3165,35 @@ function switchView(viewId) {
     btn.classList.toggle('active', btn.dataset.view === viewId);
   });
 
+  const cfg = getActiveModeConfig();
   const titles = {
     'view-operations': [
-      'Control de Radiología Odontológica y Comisiones',
-      'Registro rápido de placas radiográficas, tomografías Cone Beam y órdenes diarias'
+      `${cfg.title} · Registro y Órdenes`,
+      cfg.key === 'tomografias'
+        ? 'Registro rápido de Tomografías Cone Beam 3D, pagos y comisiones'
+        : cfg.key === 'radiografias'
+          ? 'Registro rápido de Placas Panorámicas y Cefalométricas, pagos y comisiones'
+          : 'Registro histórico y gestión unificada de placas radiográficas y tomografías'
+    ],
+    'view-expenses': [
+      `${cfg.title} · Control de Egresos y Gastos`,
+      'Registre gastos en Efectivo o Yape para el descuento automático en caja y utilidad neta'
     ],
     'view-cash': [
-      'Cierre de Caja y Producción del Día',
-      'Desglose de ingresos en Efectivo, Yape y Pagos Mixtos, comisiones y utilidad neta'
+      `${cfg.title} · Cierre de Caja e Informe`,
+      'Balance financiero completo: producción, comisiones, egresos, arqueo y utilidad neta real'
     ],
     'view-analytics': [
-      'Reportes Avanzados y Estadísticas (Dashboard Analítico)',
-      'Ranking de doctores solicitantes, tipos de placa más vendidas y procedencia por provincias'
+      `${cfg.title} · Dashboard Analítico`,
+      'Ranking de doctores solicitantes, rendimiento diario, egresos y procedencia por provincias'
     ],
     'view-doctors': [
-      'Directorio de Doctores y Liquidación de Comisiones',
+      `${cfg.title} · Comisiones y Doctores`,
       'Control de comisiones pendientes y canceladas por doctor remitente'
     ],
     'view-utilities': [
-      'Portabilidad Sin Conexión y Configuración de Tarifas',
-      'Respaldo JSON para cambio de laptop, exportación a Excel (CSV) y tarifario sugerido'
+      `${cfg.title} · Backups y Tarifario`,
+      'Respaldo JSON, exportación a Excel (CSV) y precios sugeridos de exámenes'
     ]
   };
 
@@ -2838,6 +3559,9 @@ function checkAndUpdateLicenseUI(forceOpenModal = false) {
   const badge = document.getElementById('sidebar-license-badge');
   const badgeText = document.getElementById('sidebar-license-text');
   const badgeDot = document.getElementById('sidebar-license-dot');
+  const landBadge = document.getElementById('landing-license-badge');
+  const landText = document.getElementById('landing-license-text');
+  const landDot = document.getElementById('landing-license-dot');
   const overlay = document.getElementById('license-overlay');
   const closeBtn = document.getElementById('license-close-btn');
   const machineLabel = document.getElementById('license-machine-label');
@@ -2850,35 +3574,31 @@ function checkAndUpdateLicenseUI(forceOpenModal = false) {
   const waLink = document.getElementById('license-whatsapp-link');
   if (waLink) {
     const msg = encodeURIComponent(
-      `Hola Carlos Neira, solicito clave de activación para el sistema BioDent Tomografías (ID de Equipo: ${evalState.lic.machineId}).`
+      `Hola Carlos Neira, solicito clave de activación para el sistema BioDent (ID de Equipo: ${evalState.lic.machineId}).`
     );
     waLink.href = `https://wa.me/51969029276?text=${msg}`;
   }
 
+  const applyBadgeStyle = (el, dot, txtEl, label, dotColor, bg, border, color) => {
+    if (txtEl) txtEl.textContent = label;
+    if (dot) dot.style.background = dotColor;
+    if (el) {
+      el.style.background = bg;
+      el.style.borderColor = border;
+      el.style.color = color;
+    }
+  };
+
   if (evalState.isPermanent) {
-    if (badgeText) badgeText.textContent = '✅ Licencia Permanente Activa';
-    if (badgeDot) badgeDot.style.background = '#10b981';
-    if (badge) {
-      badge.style.background = 'rgba(16, 185, 129, 0.16)';
-      badge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
-      badge.style.color = '#a7f3d0';
-    }
+    applyBadgeStyle(badge, badgeDot, badgeText, '✅ Licencia Permanente Activa', '#10b981', 'rgba(16, 185, 129, 0.16)', 'rgba(16, 185, 129, 0.35)', '#a7f3d0');
+    applyBadgeStyle(landBadge, landDot, landText, '✅ Licencia Permanente Activa', '#10b981', 'rgba(16, 185, 129, 0.16)', 'rgba(16, 185, 129, 0.35)', '#a7f3d0');
   } else if (evalState.isLocked) {
-    if (badgeText) badgeText.textContent = '🔒 Prueba Vencida (Activar)';
-    if (badgeDot) badgeDot.style.background = '#ef4444';
-    if (badge) {
-      badge.style.background = 'rgba(239, 68, 68, 0.18)';
-      badge.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-      badge.style.color = '#fecaca';
-    }
+    applyBadgeStyle(badge, badgeDot, badgeText, '🔒 Prueba Vencida (Activar)', '#ef4444', 'rgba(239, 68, 68, 0.18)', 'rgba(239, 68, 68, 0.4)', '#fecaca');
+    applyBadgeStyle(landBadge, landDot, landText, '🔒 Prueba Vencida (Activar)', '#ef4444', 'rgba(239, 68, 68, 0.18)', 'rgba(239, 68, 68, 0.4)', '#fecaca');
   } else {
-    if (badgeText) badgeText.textContent = `⏳ Prueba: ${evalState.daysLeft} día(s) restantes`;
-    if (badgeDot) badgeDot.style.background = '#f59e0b';
-    if (badge) {
-      badge.style.background = 'rgba(245, 158, 11, 0.15)';
-      badge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
-      badge.style.color = '#fde68a';
-    }
+    const label = `⏳ Prueba: ${evalState.daysLeft} día(s) restantes`;
+    applyBadgeStyle(badge, badgeDot, badgeText, label, '#f59e0b', 'rgba(245, 158, 11, 0.15)', 'rgba(245, 158, 11, 0.35)', '#fde68a');
+    applyBadgeStyle(landBadge, landDot, landText, label, '#f59e0b', 'rgba(245, 158, 11, 0.15)', 'rgba(245, 158, 11, 0.35)', '#fde68a');
   }
 
   if (alertBox) {
@@ -3002,25 +3722,32 @@ function bootBioDentSystem() {
 
   initSecurityAndIntegrityGuard();
   initIndexedDBMirror();
-  loadStateFromStorage();
   initDmyControls();
-  populateDatalists();
-  resetOrderForm();
-  renderAll();
+
+  const initialMode = resolveInitialModeFromURL();
+  if (initialMode) {
+    enterSystemMode(initialMode);
+  } else {
+    openLandingPortal();
+  }
+
   checkAndUpdateLicenseUI(false);
   setInterval(() => checkAndUpdateLicenseUI(false), 60000);
 
-  // Sincronización en tiempo real con Firebase Cloud
-  pullFromCloudDatabase(true);
+  // Sincronización en tiempo real con Firebase Cloud (solo cuando está dentro de un sistema)
   setInterval(() => {
-    if (!document.hidden) {
+    if (!document.hidden && activeSystemMode) {
       forceCloudSyncNow();
     }
   }, 8000);
-  window.addEventListener('online', () => forceCloudSyncNow());
-  window.addEventListener('offline', () => updateCloudBadgeUI('offline'));
+  window.addEventListener('online', () => {
+    if (activeSystemMode) forceCloudSyncNow();
+  });
+  window.addEventListener('offline', () => {
+    if (activeSystemMode) updateCloudBadgeUI('offline');
+  });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) forceCloudSyncNow();
+    if (!document.hidden && activeSystemMode) forceCloudSyncNow();
   });
 }
 
