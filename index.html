@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BioDent | Portal de Sistemas de Tomografías y Radiografías</title>
   <link rel="icon" type="image/jpeg" href="logo.jpg" />
-  <link rel="stylesheet" href="styles.css?v=2.2" />
+  <link rel="stylesheet" href="styles.css?v=2.3" />
 </head>
 <body>
   <!-- =========================================================================
@@ -162,7 +162,7 @@
             Importar
           </button>
         </div>
-        <button class="btn-sidebar-util" style="width: 100%; background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.4); color: #a7f3d0;" onclick="exportFilteredCSV()">
+        <button class="btn-sidebar-util" style="width: 100%; background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.4); color: #a7f3d0;" onclick="openExportExcelModal()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
@@ -467,8 +467,8 @@
                   <button class="btn btn-outline btn-sm" onclick="switchView('view-cash')">
                     Ver Cierre de Caja
                   </button>
-                  <button class="btn btn-emerald btn-sm" onclick="exportFilteredCSV()">
-                    Exportar CSV
+                  <button class="btn btn-emerald btn-sm" onclick="openExportExcelModal()">
+                    Exportar a Excel
                   </button>
                 </div>
               </div>
@@ -1009,9 +1009,9 @@
                   <div class="breakdown-item">
                     <div>
                       <strong>Exportar a Excel (CSV en Columnas)</strong>
-                      <p style="font-size: 0.8rem; color: var(--slate-500);">Descarga la tabla filtrada actual separada correctamente en filas y columnas para Microsoft Excel.</p>
+                      <p style="font-size: 0.8rem; color: var(--slate-500);">Elija qué desea descargar en Excel (Tomografías, Radiografías, Tabla actual o Egresos) en columnas separadas.</p>
                     </div>
-                    <button class="btn btn-emerald" onclick="exportFilteredCSV()">Exportar Excel (CSV)</button>
+                    <button class="btn btn-emerald" onclick="openExportExcelModal()">Elegir y Exportar Excel</button>
                   </div>
 
                   <div id="utilities-migration-exports" style="display: none; flex-direction: column; gap: 0.75rem;">
@@ -1346,6 +1346,70 @@
     </div>
   </div>
 
+  <!-- MODAL SELECTOR: ¿QUÉ DESEA EXPORTAR A EXCEL? -->
+  <div class="modal-backdrop" id="export-excel-modal">
+    <div class="modal-box" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3>📊 Exportar a Excel — Seleccione qué descargar</h3>
+        <button class="icon-btn" onclick="closeModal('export-excel-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.84rem; color: var(--slate-600); margin-bottom: 1rem;">
+          Los archivos se generan en <strong>filas y columnas separadas</strong> para abrir directamente en Microsoft Excel y revisarlos o importarlos sin errores.
+        </p>
+
+        <div class="breakdown-list" id="export-modal-options">
+          <!-- Opción: Solo Tomografías -->
+          <div class="breakdown-item" id="exp-opt-tomografias" style="border-color: #a7f3d0; background: #ecfdf5; gap: 0.75rem;">
+            <div>
+              <strong style="color: #065f46;">🦷 Solo Tomografías (Cone Beam 3D)</strong>
+              <p id="exp-opt-tomo-count" style="font-size: 0.78rem; color: #047857; margin-top: 2px;">0 registros listos para BioDent Tomografías</p>
+            </div>
+            <button type="button" class="btn btn-emerald btn-sm" onclick="runExcelExportFromModal('tomografias')">Descargar</button>
+          </div>
+
+          <!-- Opción: Solo Radiografías (Panorámica + Cefalométrica, sin Periapical) -->
+          <div class="breakdown-item" id="exp-opt-radiografias" style="border-color: #bae6fd; background: #f0f9ff; gap: 0.75rem;">
+            <div>
+              <strong style="color: #075985;">🩻 Solo Radiografías (Panorámica y Cefalométrica)</strong>
+              <p id="exp-opt-radio-count" style="font-size: 0.78rem; color: #0369a1; margin-top: 2px;">0 registros (excluye Periapical) · listo para BioDent Radiografías</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="runExcelExportFromModal('radiografias')">Descargar</button>
+          </div>
+
+          <!-- Opción: Tabla actual filtrada -->
+          <div class="breakdown-item" style="gap: 0.75rem;">
+            <div>
+              <strong>📋 Tabla Actual Completa (Filtro en pantalla)</strong>
+              <p id="exp-opt-table-count" style="font-size: 0.78rem; color: var(--slate-500); margin-top: 2px;">0 registros en el filtro actual</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runExcelExportFromModal('table')">Descargar</button>
+          </div>
+
+          <!-- Opción: Egresos / Gastos -->
+          <div class="breakdown-item" id="exp-opt-expenses" style="border-color: #fecaca; background: #fef2f2; gap: 0.75rem;">
+            <div>
+              <strong style="color: #991b1b;">💸 Egresos y Gastos del Periodo</strong>
+              <p id="exp-opt-expenses-count" style="font-size: 0.78rem; color: #b91c1c; margin-top: 2px;">0 egresos registrados</p>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" onclick="runExcelExportFromModal('expenses')">Descargar</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid var(--slate-200); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+          <label for="export-csv-delimiter" style="font-size: 0.78rem; font-weight: 700; color: var(--slate-600);">Separador de columnas Excel:</label>
+          <select id="export-csv-delimiter" class="form-control" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.8rem;">
+            <option value=";" selected>Punto y coma (;) — Excel Español / Perú (Recomendado)</option>
+            <option value=",">Coma (,) — Excel en Inglés / EE.UU.</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('export-excel-modal')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL DE CONFIRMACIÓN DE ELIMINACIÓN -->
   <div class="modal-backdrop" id="delete-modal">
     <div class="modal-box" style="max-width: 430px;">
@@ -1456,7 +1520,7 @@
   <!-- CONTENEDOR DE NOTIFICACIONES TOAST -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=2.2"></script>
+  <script src="app.js?v=2.3"></script>
 </body>
 </html>
 

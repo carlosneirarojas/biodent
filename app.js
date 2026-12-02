@@ -1835,6 +1835,7 @@ function exportExpensesCSV() {
   const headers = ['ID Egreso', 'Fecha y Hora', 'Concepto', 'Categoria', 'Metodo de Pago', 'Observacion', 'Monto (S/)'];
   const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
+  const delim = getPreferredCsvDelimiter();
   const rows = expenses.map((ex) =>
     [
       escapeCSV(ex.id),
@@ -1844,10 +1845,10 @@ function exportExpensesCSV() {
       escapeCSV(ex.paymentMethod),
       escapeCSV(ex.note || ''),
       (Number(ex.amount) || 0).toFixed(2)
-    ].join(';')
+    ].join(delim)
   );
 
-  const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+  const csvContent = '\uFEFF' + [headers.join(delim), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3175,6 +3176,71 @@ function handleImportJSONFile(event) {
   reader.readAsText(file, 'UTF-8');
 }
 
+function getPreferredCsvDelimiter() {
+  const sel = document.getElementById('export-csv-delimiter');
+  return sel && sel.value === ',' ? ',' : ';';
+}
+
+function openExportExcelModal() {
+  const cfg = getActiveModeConfig();
+  const periodRecords = getRecordsForPeriod();
+  const tableRecords = getFilteredRecordsForTable();
+  const periodExpenses = getExpensesForPeriod();
+
+  const tomoCount = periodRecords
+    .map((r) => filterRecordForAllowedPlates(r, ['Tomografía Cone Beam']))
+    .filter(Boolean).length;
+  const radioCount = periodRecords
+    .map((r) => filterRecordForAllowedPlates(r, ['Panorámica', 'Cefalométrica']))
+    .filter(Boolean).length;
+
+  const optTomo = document.getElementById('exp-opt-tomografias');
+  const optRadio = document.getElementById('exp-opt-radiografias');
+  const optExp = document.getElementById('exp-opt-expenses');
+
+  if (optTomo) {
+    optTomo.style.display = cfg.key === 'radiografias' ? 'none' : 'flex';
+  }
+  if (optRadio) {
+    optRadio.style.display = cfg.key === 'tomografias' ? 'none' : 'flex';
+  }
+  if (optExp) {
+    optExp.style.display = 'flex';
+  }
+
+  const tomoLbl = document.getElementById('exp-opt-tomo-count');
+  if (tomoLbl) {
+    tomoLbl.textContent = `${tomoCount} paciente(s) encontrados · listo para BioDent Tomografías`;
+  }
+  const radioLbl = document.getElementById('exp-opt-radio-count');
+  if (radioLbl) {
+    radioLbl.textContent = `${radioCount} paciente(s) encontrados (excluye Periapical) · listo para BioDent Radiografías`;
+  }
+  const tableLbl = document.getElementById('exp-opt-table-count');
+  if (tableLbl) {
+    tableLbl.textContent = `${tableRecords.length} registro(s) en el periodo "${getPeriodLabelText()}"`;
+  }
+  const expLbl = document.getElementById('exp-opt-expenses-count');
+  if (expLbl) {
+    expLbl.textContent = `${periodExpenses.length} egreso(s) registrados en este periodo`;
+  }
+
+  document.getElementById('export-excel-modal')?.classList.add('open');
+}
+
+function runExcelExportFromModal(choice) {
+  closeModal('export-excel-modal');
+  if (choice === 'tomografias') {
+    exportFilteredCSV('tomografias');
+  } else if (choice === 'radiografias') {
+    exportFilteredCSV('radiografias');
+  } else if (choice === 'expenses') {
+    exportExpensesCSV();
+  } else {
+    exportFilteredCSV(null);
+  }
+}
+
 function exportFilteredCSV(exportPreset = null) {
   let records = [];
   let customFilePrefix = null;
@@ -3229,6 +3295,8 @@ function exportFilteredCSV(exportPreset = null) {
     return `"${str}"`;
   };
 
+  const delim = getPreferredCsvDelimiter();
+
   const rows = records.map((r) => {
     const amt = Number(r.amount) || 0;
     const onlyPer = isRecordOnlyPeriapical(r);
@@ -3256,11 +3324,11 @@ function exportFilteredCSV(exportPreset = null) {
       com.toFixed(2),
       escapeCSV(commStatus),
       net.toFixed(2)
-    ].join(';');
+    ].join(delim);
   });
 
   // UTF-8 BOM (\uFEFF) + separador punto y coma (;) para que Excel en español abra cada dato en su columna limpia
-  const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+  const csvContent = '\uFEFF' + [headers.join(delim), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
