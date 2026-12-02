@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BioDent | Portal de Sistemas de Tomografías y Radiografías</title>
   <link rel="icon" type="image/jpeg" href="logo.jpg" />
-  <link rel="stylesheet" href="styles.css?v=2.1" />
+  <link rel="stylesheet" href="styles.css?v=2.2" />
 </head>
 <body>
   <!-- =========================================================================
@@ -455,7 +455,15 @@
                   </div>
                 </div>
 
-                <div style="display: flex; gap: 0.5rem;">
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                  <div id="general-migration-exports" style="display: none; gap: 0.45rem; flex-wrap: wrap;">
+                    <button class="btn btn-primary btn-sm" onclick="exportFilteredCSV('tomografias')" title="Descarga Excel en columnas solo con pacientes de Tomografía Cone Beam">
+                      📥 Excel Solo Tomografías
+                    </button>
+                    <button class="btn btn-outline btn-sm" style="border-color: var(--med-blue-600); color: var(--med-blue-800);" onclick="exportFilteredCSV('radiografias')" title="Descarga Excel en columnas solo con Panorámica y Cefalométrica (sin Periapical)">
+                      📥 Excel Solo Radiografías (Pan/Cef)
+                    </button>
+                  </div>
                   <button class="btn btn-outline btn-sm" onclick="switchView('view-cash')">
                     Ver Cierre de Caja
                   </button>
@@ -992,18 +1000,36 @@
 
                   <div class="breakdown-item">
                     <div>
-                      <strong>Importar Datos (Restaurar JSON)</strong>
-                      <p style="font-size: 0.8rem; color: var(--slate-500);">Cargue un respaldo JSON previo para sincronizar o restaurar información en esta laptop.</p>
+                      <strong>Importar Datos (Excel CSV o Backup JSON)</strong>
+                      <p style="font-size: 0.8rem; color: var(--slate-500);">Cargue un Excel (CSV) separado por columnas o un respaldo JSON para subir los registros a la nube.</p>
                     </div>
-                    <button class="btn btn-outline" onclick="triggerImportJSON()">Cargar Archivo JSON</button>
+                    <button class="btn btn-outline" onclick="triggerImportJSON()">Cargar Excel / JSON</button>
                   </div>
 
                   <div class="breakdown-item">
                     <div>
-                      <strong>Exportar a Excel (CSV)</strong>
-                      <p style="font-size: 0.8rem; color: var(--slate-500);">Descarga la tabla filtrada actual compatible directamente con Microsoft Excel.</p>
+                      <strong>Exportar a Excel (CSV en Columnas)</strong>
+                      <p style="font-size: 0.8rem; color: var(--slate-500);">Descarga la tabla filtrada actual separada correctamente en filas y columnas para Microsoft Excel.</p>
                     </div>
                     <button class="btn btn-emerald" onclick="exportFilteredCSV()">Exportar Excel (CSV)</button>
+                  </div>
+
+                  <div id="utilities-migration-exports" style="display: none; flex-direction: column; gap: 0.75rem;">
+                    <div class="breakdown-item" style="border-color: #a7f3d0; background: #ecfdf5;">
+                      <div>
+                        <strong style="color: #065f46;">📥 Exportar Excel — SOLO Tomografías</strong>
+                        <p style="font-size: 0.8rem; color: #047857;">Descarga solo pacientes de Tomografía Cone Beam listos para revisar en Excel e importar a BioDent Tomografías.</p>
+                      </div>
+                      <button class="btn btn-emerald" onclick="exportFilteredCSV('tomografias')">Descargar Tomografías</button>
+                    </div>
+
+                    <div class="breakdown-item" style="border-color: #bae6fd; background: #f0f9ff;">
+                      <div>
+                        <strong style="color: #075985;">📥 Exportar Excel — SOLO Radiografías (Panorámica y Cefalométrica)</strong>
+                        <p style="font-size: 0.8rem; color: #0369a1;">Descarga solo Panorámicas y Cefalométricas (sin Periapicales) listas para revisar e importar a BioDent Radiografías.</p>
+                      </div>
+                      <button class="btn btn-primary" onclick="exportFilteredCSV('radiografias')">Descargar Radiografías</button>
+                    </div>
                   </div>
 
                   <div class="breakdown-item" style="border-color: #fecaca; background: var(--danger-50);">
@@ -1430,7 +1456,7 @@
   <!-- CONTENEDOR DE NOTIFICACIONES TOAST -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=2.1"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>
 

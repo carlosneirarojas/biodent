@@ -235,6 +235,12 @@ function applyModeUI() {
     row.style.display = cfg.allowedPlates.includes(plate) ? '' : 'none';
   });
 
+  // Botones de exportación separada para migración (visibles solo en Modo General/Oculto)
+  const genMig = document.getElementById('general-migration-exports');
+  if (genMig) genMig.style.display = cfg.key === 'general' ? 'inline-flex' : 'none';
+  const utilMig = document.getElementById('utilities-migration-exports');
+  if (utilMig) utilMig.style.display = cfg.key === 'general' ? 'flex' : 'none';
+
   // Resetear búsqueda/filtros al cambiar de sistema
   resetAllTableFiltersForImport();
   const expSearch = document.getElementById('exp-search-input');
@@ -1838,10 +1844,10 @@ function exportExpensesCSV() {
       escapeCSV(ex.paymentMethod),
       escapeCSV(ex.note || ''),
       (Number(ex.amount) || 0).toFixed(2)
-    ].join(',')
+    ].join(';')
   );
 
-  const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+  const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2844,21 +2850,49 @@ function normalizeDateTimeString(rawDt) {
   return getLocalNowISOString();
 }
 
+function parseFlexNumber(val) {
+  if (typeof val === 'number') return isNaN(val) ? NaN : val;
+  const cleaned = String(val ?? '')
+    .trim()
+    .replace(/^S\/\s*/i, '')
+    .replace(/\s+/g, '')
+    .replace(',', '.');
+  if (!cleaned) return NaN;
+  return parseFloat(cleaned);
+}
+
+function normalizeSinglePlateName(rawName) {
+  const s = String(rawName || '').trim();
+  const low = s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!low) return '';
+  if (low.includes('tomograf') || low.includes('cone') || low.includes('3d')) return 'Tomografía Cone Beam';
+  if (low.includes('panoram')) return 'Panorámica';
+  if (low.includes('cefalo')) return 'Cefalométrica';
+  if (low.includes('periap')) return 'Periapical';
+  return s;
+}
+
 function normalizeImportedRecord(r, idx) {
   if (!r || typeof r !== 'object') return null;
-  const amount = parseFloat(r.amount ?? r.monto ?? r.total ?? 0) || 0;
+  const amount = parseFlexNumber(r.amount ?? r.monto ?? r.total ?? 0) || 0;
   const rawPlateStr = String(r.plateType ?? r.tipoPlaca ?? r.placa ?? 'Panorámica').trim() || 'Panorámica';
-  const plateTypes = Array.isArray(r.plateTypes) && r.plateTypes.length > 0
-    ? r.plateTypes.map((p) => String(p).trim()).filter(Boolean)
-    : rawPlateStr.split(/\s*\+\s*|\s*,\s*/).map((p) => p.trim()).filter(Boolean);
-  const plateType = plateTypes.join(' + ') || 'Panorámica';
+  const rawList = Array.isArray(r.plateTypes) && r.plateTypes.length > 0
+    ? r.plateTypes
+    : rawPlateStr.split(/\s*\+\s*|\s*,\s*/);
+  const plateTypes = Array.from(new Set(rawList.map((p) => normalizeSinglePlateName(p)).filter(Boolean)));
+  if (plateTypes.length === 0) plateTypes.push('Panorámica');
+
+  const plateType = plateTypes.join(' + ');
   const onlyPer = isPlateListOnlyPeriapical(plateTypes);
-  const rawComm = parseFloat(r.commission ?? r.comision ?? 0) || 0;
+  const rawComm = parseFlexNumber(r.commission ?? r.comision ?? 0) || 0;
   const commission = onlyPer ? 0 : rawComm;
   const paymentMethod = String(r.paymentMethod ?? r.metodoPago ?? r.pago ?? 'Efectivo').trim() || 'Efectivo';
 
-  let amountEfectivo = parseFloat(r.amountEfectivo);
-  let amountYape = parseFloat(r.amountYape);
+  let amountEfectivo = parseFlexNumber(r.amountEfectivo);
+  let amountYape = parseFlexNumber(r.amountYape);
   if (isNaN(amountEfectivo) || isNaN(amountYape)) {
     if (paymentMethod === 'Yape') {
       amountEfectivo = 0;
@@ -2890,12 +2924,21 @@ function normalizeImportedRecord(r, idx) {
 }
 
 function parseCSVBackupRecords(csvText) {
-  const lines = csvText
+  let lines = csvText
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+  if (lines.length > 0 && /^sep=./i.test(lines[0])) {
+    lines = lines.slice(1);
+  }
   if (lines.length < 2) return [];
+
+  // Autodetectar separador: punto y coma (Excel español) o coma (CSV estándar)
+  const headerLine = lines[0];
+  const semiCount = (headerLine.match(/;/g) || []).length;
+  const commaCount = (headerLine.match(/,/g) || []).length;
+  const delimiter = semiCount >= commaCount && semiCount > 0 ? ';' : ',';
 
   const splitCSVLine = (line) => {
     const res = [];
@@ -2910,14 +2953,14 @@ function parseCSVBackupRecords(csvText) {
         } else {
           inQuotes = !inQuotes;
         }
-      } else if (ch === ',' && !inQuotes) {
-        res.push(cur);
+      } else if (ch === delimiter && !inQuotes) {
+        res.push(cur.trim());
         cur = '';
       } else {
         cur += ch;
       }
     }
-    res.push(cur);
+    res.push(cur.trim());
     return res;
   };
 
@@ -2942,6 +2985,40 @@ function parseCSVBackupRecords(csvText) {
       idx
     );
   }).filter(Boolean);
+}
+
+function filterRecordForAllowedPlates(r, allowedPlates) {
+  const plates = getRecordPlatesList(r);
+  const matching = plates.filter((p) => allowedPlates.includes(p));
+  if (matching.length === 0) return null;
+
+  // Si todas las placas del registro ya pertenecen al sistema destino, pasa completo
+  if (matching.length === plates.length) {
+    return {
+      ...r,
+      plateTypes: matching,
+      plateType: matching.join(' + ')
+    };
+  }
+
+  // Si era un registro combinado (ej. Panorámica + Tomografía), extraer solo la parte que corresponde
+  const shares = getRecordPlateShares(r).filter((sh) => allowedPlates.includes(sh.plate));
+  const subAmount = Math.round(shares.reduce((sum, sh) => sum + (Number(sh.amount) || 0), 0) * 100) / 100;
+  const subComm = Math.round(shares.reduce((sum, sh) => sum + (Number(sh.comm) || 0), 0) * 100) / 100;
+  const ratio = (Number(r.amount) || 0) > 0 ? subAmount / (Number(r.amount) || 1) : 1;
+  const split = getPaymentSplit(r);
+  const subEfec = Math.round(split.efectivo * ratio * 100) / 100;
+  const subYape = Math.max(0, Math.round((subAmount - subEfec) * 100) / 100);
+
+  return {
+    ...r,
+    plateTypes: matching,
+    plateType: matching.join(' + '),
+    amount: subAmount,
+    commission: isPlateListOnlyPeriapical(matching) ? 0 : subComm,
+    amountEfectivo: r.paymentMethod === 'Yape' ? 0 : r.paymentMethod === 'Mixto' ? subEfec : subAmount,
+    amountYape: r.paymentMethod === 'Yape' ? subAmount : r.paymentMethod === 'Mixto' ? subYape : 0
+  };
 }
 
 function resetAllTableFiltersForImport() {
@@ -3012,6 +3089,24 @@ function handleImportJSONFile(event) {
         return;
       }
 
+      // Filtro de seguridad automático según el sistema activo (Tomografías / Radiografías / General)
+      const cfg = getActiveModeConfig();
+      const rawTotalBeforeFilter = importedRecords.length;
+      if (cfg.key !== 'general') {
+        importedRecords = importedRecords
+          .map((r) => filterRecordForAllowedPlates(r, cfg.allowedPlates))
+          .filter(Boolean);
+      }
+      const skippedByMode = rawTotalBeforeFilter - importedRecords.length;
+
+      if (importedRecords.length === 0 && importedExpenses.length === 0) {
+        showToast(
+          `⚠️ Ningún registro del archivo pertenece a "${cfg.title}" (se omitieron ${skippedByMode} de otros tipos de placa).`,
+          true
+        );
+        return;
+      }
+
       const KEYS = getStorageKeys();
       const importedIdSet = new Set(importedRecords.map((r) => r.id));
       if (Array.isArray(state.deletedIds)) {
@@ -3070,7 +3165,8 @@ function handleImportJSONFile(event) {
       setDateRangeFilter('all');
       switchView('view-operations');
 
-      showToast(`✅ Se cargaron y visualizaron ${state.records.length} registro(s) correctamente.`);
+      const skippedMsg = skippedByMode > 0 ? ` (se omitieron ${skippedByMode} de otros exámenes)` : '';
+      showToast(`✅ Se cargaron ${importedRecords.length} registro(s) en ${cfg.title}${skippedMsg}.`);
     } catch (err) {
       console.error('Error al importar respaldo:', err);
       showToast('Error al leer el archivo de respaldo. Verifique que sea un archivo JSON o CSV de BioDent.', true);
@@ -3079,10 +3175,36 @@ function handleImportJSONFile(event) {
   reader.readAsText(file, 'UTF-8');
 }
 
-function exportFilteredCSV() {
-  const records = getFilteredRecordsForTable();
+function exportFilteredCSV(exportPreset = null) {
+  let records = [];
+  let customFilePrefix = null;
+  let presetLabel = '';
+
+  if (exportPreset === 'tomografias') {
+    const allowed = ['Tomografía Cone Beam'];
+    records = getRecordsForPeriod()
+      .map((r) => filterRecordForAllowedPlates(r, allowed))
+      .filter(Boolean);
+    customFilePrefix = 'BioDent_Solo_Tomografias';
+    presetLabel = 'Solo Tomografías';
+  } else if (exportPreset === 'radiografias') {
+    const allowed = ['Panorámica', 'Cefalométrica'];
+    records = getRecordsForPeriod()
+      .map((r) => filterRecordForAllowedPlates(r, allowed))
+      .filter(Boolean);
+    customFilePrefix = 'BioDent_Solo_Radiografias';
+    presetLabel = 'Solo Radiografías (Panorámica y Cefalométrica)';
+  } else {
+    records = getFilteredRecordsForTable();
+  }
+
   if (records.length === 0) {
-    showToast('No hay registros en la tabla actual para exportar.', true);
+    showToast(
+      exportPreset
+        ? `No hay pacientes de "${presetLabel}" en el periodo actual para exportar.`
+        : 'No hay registros en la tabla actual para exportar.',
+      true
+    );
     return;
   }
 
@@ -3103,17 +3225,18 @@ function exportFilteredCSV() {
   ];
 
   const escapeCSV = (val) => {
-    const str = String(val ?? '').replace(/"/g, '""');
+    const str = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
     return `"${str}"`;
   };
 
   const rows = records.map((r) => {
     const amt = Number(r.amount) || 0;
-    const com = r.plateType === 'Periapical' ? 0 : Number(r.commission) || 0;
+    const onlyPer = isRecordOnlyPeriapical(r);
+    const com = onlyPer ? 0 : Number(r.commission) || 0;
     const net = amt - com;
     const split = getPaymentSplit(r);
     const commStatus =
-      r.plateType === 'Periapical' || com <= 0
+      onlyPer || com <= 0
         ? 'Sin comision'
         : r.commissionPaid
           ? 'Cancelado'
@@ -3133,24 +3256,28 @@ function exportFilteredCSV() {
       com.toFixed(2),
       escapeCSV(commStatus),
       net.toFixed(2)
-    ].join(',');
+    ].join(';');
   });
 
-  // UTF-8 BOM (\uFEFF) para que Microsoft Excel en Windows abra tildes y eñes correctamente
-  const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+  // UTF-8 BOM (\uFEFF) + separador punto y coma (;) para que Excel en español abra cada dato en su columna limpia
+  const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const datePart = getLocalNowISOString().slice(0, 10);
   const cfg = getActiveModeConfig();
   a.href = url;
-  a.download = `${cfg.filePrefix}_Reporte_${datePart}.csv`;
+  a.download = `${customFilePrefix || `${cfg.filePrefix}_Reporte`}_${datePart}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  showToast(`Reporte Excel (CSV) exportado con ${records.length} registros.`);
+  showToast(
+    exportPreset
+      ? `Excel (${presetLabel}) descargado en columnas limpias con ${records.length} registro(s).`
+      : `Reporte Excel (CSV) exportado en columnas con ${records.length} registro(s).`
+  );
 }
 
 /* ==========================================================================
