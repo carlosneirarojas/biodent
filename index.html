@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BioDent | Portal de Sistemas de Tomografías y Radiografías</title>
   <link rel="icon" type="image/jpeg" href="logo.jpg" />
-  <link rel="stylesheet" href="styles.css?v=2.3" />
+  <link rel="stylesheet" href="styles.css?v=2.4" />
 </head>
 <body>
   <!-- =========================================================================
@@ -229,14 +229,14 @@
         <div class="custom-date-inputs" id="custom-date-box" style="display: none;">
           <label for="filter-date-start">Desde:</label>
           <div class="dmy-control dmy-compact" data-target="filter-date-start" data-has-time="false">
-            <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('filter-date-start')" onblur="onDmyTextBlur('filter-date-start')" title="Escriba de corrido Día/Mes/Año (ej. 16112026)" />
+            <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('filter-date-start')" onblur="onDmyTextBlur('filter-date-start')" onkeydown="if(event.key==='Enter'){this.blur();}" title="Escriba Día/Mes/Año (ej. 16112026 o 16/11/2026)" />
             <button type="button" class="dmy-cal-btn" onclick="openNativePicker('filter-date-start')" title="Elegir en calendario">📅</button>
             <input type="date" id="filter-date-start" class="dmy-native-hidden" onchange="syncDmyFromInput('filter-date-start'); applyCustomDateRange();" />
           </div>
 
           <label for="filter-date-end">Hasta:</label>
           <div class="dmy-control dmy-compact" data-target="filter-date-end" data-has-time="false">
-            <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('filter-date-end')" onblur="onDmyTextBlur('filter-date-end')" title="Escriba de corrido Día/Mes/Año (ej. 16112026)" />
+            <input type="text" class="dmy-text-input" placeholder="DD/MM/AAAA" maxlength="10" inputmode="numeric" autocomplete="off" onfocus="this.select()" oninput="onDmyTextInput('filter-date-end')" onblur="onDmyTextBlur('filter-date-end')" onkeydown="if(event.key==='Enter'){this.blur();}" title="Escriba Día/Mes/Año (ej. 16112026 o 16/11/2026)" />
             <button type="button" class="dmy-cal-btn" onclick="openNativePicker('filter-date-end')" title="Elegir en calendario">📅</button>
             <input type="date" id="filter-date-end" class="dmy-native-hidden" onchange="syncDmyFromInput('filter-date-end'); applyCustomDateRange();" />
           </div>
@@ -1520,7 +1520,7 @@
   <!-- CONTENEDOR DE NOTIFICACIONES TOAST -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="app.js?v=2.3"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>
 

@@ -339,30 +339,34 @@ function tryRecoverFromIndexedDB() {
       getNonEmpty.onsuccess = () => {
         if (activeSystemMode !== modeAtCall) return;
         const snap = getNonEmpty.result;
-        if (snap && Array.isArray(snap.records) && snap.records.length > 0 && state.records.length === 0) {
-          state.records = snap.records;
-          if (Array.isArray(snap.expenses) && state.expenses.length === 0) state.expenses = snap.expenses;
-          if (Array.isArray(snap.doctors) && snap.doctors.length > 0) state.doctors = snap.doctors;
-          if (Array.isArray(snap.provinces) && snap.provinces.length > 0) state.provinces = snap.provinces;
-          saveStateToStorage(false);
-          populateDatalists();
-          renderAll();
-        } else {
-          const getLatest = store.get(`${cfg.idbPrefix}latest_backup`);
-          getLatest.onsuccess = () => {
-            if (activeSystemMode !== modeAtCall) return;
-            const latest = getLatest.result;
-            if (latest && Array.isArray(latest.records) && latest.records.length > 0 && state.records.length === 0) {
-              state.records = latest.records;
-              if (Array.isArray(latest.expenses) && state.expenses.length === 0) state.expenses = latest.expenses;
-              if (Array.isArray(latest.doctors) && latest.doctors.length > 0) state.doctors = latest.doctors;
-              if (Array.isArray(latest.provinces) && latest.provinces.length > 0) state.provinces = latest.provinces;
+            if (snap && Array.isArray(snap.records) && snap.records.length > 0 && state.records.length === 0) {
+              state.records = snap.records.map((r) => sanitizeStoredRecord(r)).filter(Boolean);
+              if (Array.isArray(snap.expenses) && state.expenses.length === 0) {
+                state.expenses = snap.expenses.map((ex) => sanitizeStoredExpense(ex)).filter(Boolean);
+              }
+              if (Array.isArray(snap.doctors) && snap.doctors.length > 0) state.doctors = snap.doctors;
+              if (Array.isArray(snap.provinces) && snap.provinces.length > 0) state.provinces = snap.provinces;
               saveStateToStorage(false);
               populateDatalists();
               renderAll();
+            } else {
+              const getLatest = store.get(`${cfg.idbPrefix}latest_backup`);
+              getLatest.onsuccess = () => {
+                if (activeSystemMode !== modeAtCall) return;
+                const latest = getLatest.result;
+                if (latest && Array.isArray(latest.records) && latest.records.length > 0 && state.records.length === 0) {
+                  state.records = latest.records.map((r) => sanitizeStoredRecord(r)).filter(Boolean);
+                  if (Array.isArray(latest.expenses) && state.expenses.length === 0) {
+                    state.expenses = latest.expenses.map((ex) => sanitizeStoredExpense(ex)).filter(Boolean);
+                  }
+                  if (Array.isArray(latest.doctors) && latest.doctors.length > 0) state.doctors = latest.doctors;
+                  if (Array.isArray(latest.provinces) && latest.provinces.length > 0) state.provinces = latest.provinces;
+                  saveStateToStorage(false);
+                  populateDatalists();
+                  renderAll();
+                }
+              };
             }
-          };
-        }
       };
     };
   } catch (_) {}
@@ -403,7 +407,9 @@ function loadStateFromStorage() {
         parsedRecords = parsedSafe;
       }
     }
-    state.records = Array.isArray(parsedRecords) ? parsedRecords : [];
+    state.records = Array.isArray(parsedRecords)
+      ? parsedRecords.map((r) => sanitizeStoredRecord(r)).filter(Boolean)
+      : [];
 
     let parsedExpenses = savedExpenses ? JSON.parse(savedExpenses) : [];
     if ((!Array.isArray(parsedExpenses) || parsedExpenses.length === 0) && safeguardExpenses) {
@@ -412,7 +418,9 @@ function loadStateFromStorage() {
         parsedExpenses = parsedSafeExp;
       }
     }
-    state.expenses = Array.isArray(parsedExpenses) ? parsedExpenses : [];
+    state.expenses = Array.isArray(parsedExpenses)
+      ? parsedExpenses.map((ex) => sanitizeStoredExpense(ex)).filter(Boolean)
+      : [];
 
     if (state.records.length === 0) {
       tryRecoverFromIndexedDB();
@@ -563,21 +571,39 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
       return;
     }
 
-    // Unir IDs eliminados y registros de la nube + registros locales
+    // Unir IDs eliminados y registros de la nube + registros locales preservando la versión más reciente
     const cloudDeleted = Array.isArray(cloudData.deletedIds) ? cloudData.deletedIds : [];
     const deletedSet = new Set([...(state.deletedIds || []), ...cloudDeleted]);
     state.deletedIds = Array.from(deletedSet);
     localStorage.setItem(KEYS.DELETED_IDS, JSON.stringify(state.deletedIds));
 
+    const prevRecordsSnap = JSON.stringify(state.records);
+    const prevExpensesSnap = JSON.stringify(state.expenses);
+    const prevTariffsSnap = JSON.stringify(state.tariffs);
+
+    const pickNewerItem = (localItem, cloudItem) => {
+      if (!localItem) return cloudItem;
+      if (!cloudItem) return localItem;
+      const localTs = Number(localItem.updatedAt || 0);
+      const cloudTs = Number(cloudItem.updatedAt || 0);
+      if (localTs > cloudTs) return localItem;
+      if (cloudTs > localTs) return cloudItem;
+      return pendingCloudPush ? localItem : cloudItem;
+    };
+
     const mergedMap = new Map();
-    state.records.forEach((r) => {
+    state.records.forEach((raw) => {
+      const r = sanitizeStoredRecord(raw);
       if (r && r.id && !deletedSet.has(r.id)) mergedMap.set(r.id, r);
     });
-    cloudRecords.forEach((r) => {
-      if (r && r.id && !deletedSet.has(r.id)) mergedMap.set(r.id, r);
+    cloudRecords.forEach((raw) => {
+      const r = sanitizeStoredRecord(raw);
+      if (r && r.id && !deletedSet.has(r.id)) {
+        mergedMap.set(r.id, pickNewerItem(mergedMap.get(r.id), r));
+      }
     });
     const mergedRecords = Array.from(mergedMap.values()).sort((a, b) =>
-      (b.datetime || '').localeCompare(a.datetime || '')
+      normalizeDateTimeString(b.datetime).localeCompare(normalizeDateTimeString(a.datetime))
     );
 
     // Unir IDs eliminados y egresos de la nube + egresos locales
@@ -587,20 +613,20 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
     localStorage.setItem(KEYS.DELETED_EXPENSE_IDS, JSON.stringify(state.deletedExpenseIds));
 
     const mergedExpMap = new Map();
-    state.expenses.forEach((ex) => {
+    state.expenses.forEach((raw) => {
+      const ex = sanitizeStoredExpense(raw);
       if (ex && ex.id && !deletedExpSet.has(ex.id)) mergedExpMap.set(ex.id, ex);
     });
-    cloudExpenses.forEach((ex) => {
-      if (ex && ex.id && !deletedExpSet.has(ex.id)) mergedExpMap.set(ex.id, ex);
+    cloudExpenses.forEach((raw) => {
+      const ex = sanitizeStoredExpense(raw);
+      if (ex && ex.id && !deletedExpSet.has(ex.id)) {
+        mergedExpMap.set(ex.id, pickNewerItem(mergedExpMap.get(ex.id), ex));
+      }
     });
     const mergedExpenses = Array.from(mergedExpMap.values()).sort((a, b) =>
-      (b.datetime || '').localeCompare(a.datetime || '')
+      normalizeDateTimeString(b.datetime).localeCompare(normalizeDateTimeString(a.datetime))
     );
 
-    const hadChanges =
-      state.records.length !== mergedRecords.length ||
-      state.expenses.length !== mergedExpenses.length ||
-      isInitialBoot;
     const cloudNeedsPush =
       cloudRecords.length < mergedRecords.length ||
       cloudExpenses.length < mergedExpenses.length;
@@ -619,13 +645,18 @@ async function pullFromCloudDatabase(isInitialBoot = false) {
       if (state.tariffs['Periapical']) state.tariffs['Periapical'].commission = 0;
     }
 
+    const hadChanges =
+      isInitialBoot ||
+      JSON.stringify(state.records) !== prevRecordsSnap ||
+      JSON.stringify(state.expenses) !== prevExpensesSnap ||
+      JSON.stringify(state.tariffs) !== prevTariffsSnap;
+
     localStorage.setItem(KEYS.CLOUD_UPDATED_AT, String(Math.max(cloudUpdatedAt, Date.now())));
     saveStateToStorage(false);
     populateDatalists();
 
-    if (state.records.length > 0 && getRecordsForPeriod().length === 0) {
-      setDateRangeFilter('all');
-    } else if (hadChanges) {
+    // IMPORTANTE: Nunca alterar ni resetear el filtro de fechas elegido por el usuario durante la sincronización
+    if (hadChanges) {
       renderAll();
     }
 
@@ -698,11 +729,63 @@ function resetAllDataToZero() {
 }
 
 /* ==========================================================================
-   2. UTILIDADES DE FECHA Y MONEDA
+   2. UTILIDADES DE FECHA, MONEDA Y EXACTITUD MATEMÁTICA
    ========================================================================== */
 
+function parseFlexNumber(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+  let cleaned = String(val ?? '')
+    .trim()
+    .replace(/^S\/\s*/i, '')
+    .replace(/\s+/g, '');
+  if (!cleaned) return NaN;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  if (hasComma && hasDot) {
+    // Determinar cuál es el separador decimal según cuál aparece al final
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      // Formato europeo/latino: 1.250,50
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // Formato inglés/Perú: 1,250.50
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    // Si tiene formato exacto de miles (ej. 1,200 o 12,500), quitar comas; si no, es decimal (70,50)
+    if (/^-?\d{1,3}(,\d{3})+$/.test(cleaned)) {
+      cleaned = cleaned.replace(/,/g, '');
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
+  }
+
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function round2(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function parseAmountSafe(val) {
+  const n = parseFlexNumber(val);
+  return Number.isFinite(n) ? round2(n) : 0;
+}
+
+function toCents(val) {
+  return Math.round(parseAmountSafe(val) * 100);
+}
+
+function fromCents(cents) {
+  return Math.round(Number(cents) || 0) / 100;
+}
+
 function formatCurrency(val) {
-  const num = Number(val) || 0;
+  const num = parseAmountSafe(val);
   return 'S/ ' + num.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -710,6 +793,137 @@ function getLocalNowISOString() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+function parseLocalDateTimeParts(rawDt) {
+  if (!rawDt) return null;
+  const str = String(rawDt).trim();
+  if (!str) return null;
+
+  // 1. ISO local sin zona horaria (YYYY-MM-DD o YYYY-MM-DDTHH:mm[:ss]) -> nunca desplazar por UTC
+  const isoLocalMatch = str.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/
+  );
+  if (isoLocalMatch) {
+    return {
+      year: Number(isoLocalMatch[1]),
+      month: Number(isoLocalMatch[2]),
+      day: Number(isoLocalMatch[3]),
+      hours: isoLocalMatch[4] !== undefined ? Number(isoLocalMatch[4]) : 8,
+      mins: isoLocalMatch[5] !== undefined ? Number(isoLocalMatch[5]) : 0
+    };
+  }
+
+  // 2. Formato DD/MM/YYYY [HH:mm [AM/PM]] o DD-MM-YYYY
+  const dmyMatch = str.match(
+    /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:[T\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM|a\.?\s*m\.?|p\.?\s*m\.?))?)?$/i
+  );
+  if (dmyMatch) {
+    let year = Number(dmyMatch[3]);
+    if (year < 100) year += 2000;
+    let hours = dmyMatch[4] !== undefined ? Number(dmyMatch[4]) : 8;
+    const mins = dmyMatch[5] !== undefined ? Number(dmyMatch[5]) : 0;
+    const ampm = (dmyMatch[6] || '').toUpperCase();
+    if (ampm.startsWith('P') && hours < 12) hours += 12;
+    if (ampm.startsWith('A') && hours === 12) hours = 0;
+    return {
+      year,
+      month: Number(dmyMatch[2]),
+      day: Number(dmyMatch[1]),
+      hours,
+      mins
+    };
+  }
+
+  // 3. ISO con Z / offset de zona horaria u otro formato reconocible por Date -> convertir a hora local
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    return {
+      year: parsed.getFullYear(),
+      month: parsed.getMonth() + 1,
+      day: parsed.getDate(),
+      hours: parsed.getHours(),
+      mins: parsed.getMinutes()
+    };
+  }
+
+  return null;
+}
+
+function getRecordYMD(rawDt) {
+  const parts = parseLocalDateTimeParts(rawDt);
+  if (!parts) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+}
+
+function normalizeDateTimeString(rawDt) {
+  const parts = parseLocalDateTimeParts(rawDt);
+  if (!parts) return getLocalNowISOString();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hours)}:${pad(parts.mins)}`;
+}
+
+function normalizePaymentMethodName(rawMethod) {
+  const m = String(rawMethod || '').trim().toLowerCase();
+  if (m === 'mixto' || m.includes('mixt')) return 'Mixto';
+  if (m === 'yape' || m.includes('yape')) return 'Yape';
+  return 'Efectivo';
+}
+
+function sanitizeStoredRecord(r) {
+  if (!r || typeof r !== 'object') return null;
+  const amount = Math.max(0, parseAmountSafe(r.amount));
+  const plates = getRecordPlatesList(r);
+  const onlyPer = isPlateListOnlyPeriapical(plates);
+  const commission = onlyPer ? 0 : Math.max(0, parseAmountSafe(r.commission));
+  const paymentMethod = normalizePaymentMethodName(r.paymentMethod);
+
+  let amountEfectivo = 0;
+  let amountYape = 0;
+  if (paymentMethod === 'Mixto') {
+    const rawEf = parseAmountSafe(r.amountEfectivo);
+    const rawYp = parseAmountSafe(r.amountYape);
+    if (rawEf === 0 && rawYp === 0 && amount > 0) {
+      amountEfectivo = round2(amount / 2);
+      amountYape = round2(amount - amountEfectivo);
+    } else if (Math.abs(round2(rawEf + rawYp) - amount) > 0.01) {
+      amountEfectivo = Math.min(amount, Math.max(0, rawEf));
+      amountYape = round2(amount - amountEfectivo);
+    } else {
+      amountEfectivo = rawEf;
+      amountYape = rawYp;
+    }
+  } else if (paymentMethod === 'Yape') {
+    amountEfectivo = 0;
+    amountYape = amount;
+  } else {
+    amountEfectivo = amount;
+    amountYape = 0;
+  }
+
+  return {
+    ...r,
+    datetime: r.datetime ? normalizeDateTimeString(r.datetime) : getLocalNowISOString(),
+    plateTypes: plates,
+    plateType: plates.join(' + '),
+    amount,
+    commission,
+    paymentMethod,
+    amountEfectivo,
+    amountYape,
+    commissionPaid: onlyPer || commission <= 0 ? false : Boolean(r.commissionPaid)
+  };
+}
+
+function sanitizeStoredExpense(ex) {
+  if (!ex || typeof ex !== 'object') return null;
+  return {
+    ...ex,
+    datetime: ex.datetime ? normalizeDateTimeString(ex.datetime) : getLocalNowISOString(),
+    amount: Math.max(0, parseAmountSafe(ex.amount)),
+    paymentMethod: normalizePaymentMethodName(ex.paymentMethod) === 'Yape' ? 'Yape' : 'Efectivo'
+  };
 }
 
 function setNowToDateTimeInput(inputId) {
@@ -721,9 +935,9 @@ function setNowToDateTimeInput(inputId) {
 }
 
 function formatYMDToDMY(ymdStr) {
-  if (!ymdStr || typeof ymdStr !== 'string') return '...';
-  const parts = ymdStr.slice(0, 10).split('-');
-  if (parts.length !== 3) return ymdStr;
+  const cleanYMD = getRecordYMD(ymdStr);
+  if (!cleanYMD) return '...';
+  const parts = cleanYMD.split('-');
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
@@ -751,13 +965,12 @@ function syncDmyFromInput(inputId) {
     inputEl.value = ctrl.dataset.hasTime === 'true' ? val : val.slice(0, 10);
   }
 
-  const datePart = val.slice(0, 10);
-  const timePart = val.length >= 16 ? val.slice(11, 16) : '08:00';
-  const [yStr, mStr, dStr] = datePart.split('-');
+  const parts = parseLocalDateTimeParts(val);
   const pad = (n) => String(n).padStart(2, '0');
-  const year = Number(yStr) || new Date().getFullYear();
-  const month = pad(Number(mStr) || 1);
-  const day = pad(Number(dStr) || 1);
+  const year = parts ? parts.year : new Date().getFullYear();
+  const month = pad(parts ? parts.month : 1);
+  const day = pad(parts ? parts.day : 1);
+  const timePart = parts ? `${pad(parts.hours)}:${pad(parts.mins)}` : '08:00';
 
   const textInp = ctrl.querySelector('.dmy-text-input');
   const timeInp = ctrl.querySelector('.dmy-time');
@@ -807,7 +1020,31 @@ function onDmyTextInput(inputId) {
   const textInp = ctrl.querySelector('.dmy-text-input');
   if (!textInp) return;
 
-  const digits = textInp.value.replace(/\D/g, '').slice(0, 8);
+  const raw = textInp.value.trim();
+
+  // Si el usuario escribe manualmente con barras o guiones (ej. 1/11/2026 o 01/11/2026)
+  const slashFullMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (slashFullMatch) {
+    applyDmyDateToHiddenInput(
+      inputId,
+      Number(slashFullMatch[1]),
+      Number(slashFullMatch[2]),
+      Number(slashFullMatch[3]),
+      true
+    );
+    return;
+  }
+
+  // Si está escribiendo con barra explícita un día o mes de 1 dígito (ej. "1/11/20"), no desordenar sus dígitos
+  if (/[\/\-]/.test(raw) && /^\d{1,2}[\/\-](\d{0,2}([\/\-]\d{0,4})?)?$/.test(raw)) {
+    const firstPart = raw.split(/[\/\-]/)[0];
+    const secondPart = raw.split(/[\/\-]/)[1] || '';
+    if (firstPart.length === 1 || (secondPart.length === 1 && raw.split(/[\/\-]/).length >= 3)) {
+      return;
+    }
+  }
+
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
   let formatted = '';
   if (digits.length <= 2) {
     formatted = digits;
@@ -834,7 +1071,16 @@ function onDmyTextBlur(inputId) {
   const textInp = ctrl.querySelector('.dmy-text-input');
   if (!textInp) return;
 
-  const digits = textInp.value.replace(/\D/g, '');
+  const raw = textInp.value.trim();
+  const slashMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  if (slashMatch) {
+    let yr = Number(slashMatch[3]);
+    if (yr < 100) yr += 2000;
+    applyDmyDateToHiddenInput(inputId, Number(slashMatch[1]), Number(slashMatch[2]), yr, true);
+    return;
+  }
+
+  const digits = raw.replace(/\D/g, '');
   if (digits.length === 8) {
     applyDmyDateToHiddenInput(
       inputId,
@@ -863,7 +1109,7 @@ function onDmyTimeChange(inputId) {
   const ctrl = document.querySelector(`.dmy-control[data-target="${inputId}"]`);
   if (!inputEl || !ctrl) return;
   const timeInp = ctrl.querySelector('.dmy-time');
-  const datePart = (inputEl.value || getLocalNowISOString()).slice(0, 10);
+  const datePart = getRecordYMD(inputEl.value) || getLocalNowISOString().slice(0, 10);
   const hm = timeInp?.value || '08:00';
   inputEl.value = `${datePart}T${hm}`;
 }
@@ -885,14 +1131,14 @@ function openNativePicker(inputId) {
 
 function formatReadableDateTime(isoStr) {
   if (!isoStr) return '-';
-  const d = new Date(isoStr);
-  if (isNaN(d.getTime())) return isoStr;
+  const parts = parseLocalDateTimeParts(isoStr);
+  if (!parts) return String(isoStr);
   const pad = (n) => String(n).padStart(2, '0');
-  const day = pad(d.getDate());
-  const month = pad(d.getMonth() + 1);
-  const year = d.getFullYear();
-  let hours = d.getHours();
-  const mins = pad(d.getMinutes());
+  const day = pad(parts.day);
+  const month = pad(parts.month);
+  const year = parts.year;
+  let hours = parts.hours;
+  const mins = pad(parts.mins);
   const ampm = hours >= 12 ? 'PM' : 'AM';
   hours = hours % 12 || 12;
   return `${day}/${month}/${year} ${pad(hours)}:${mins} ${ampm}`;
@@ -911,6 +1157,15 @@ function escapeHTML(str) {
    3. FILTRADO POR RANGO DE FECHAS Y BÚSQUEDA EN TIEMPO REAL
    ========================================================================== */
 
+function getEffectiveCustomDateBounds() {
+  const startYMD = getRecordYMD(state.customStartDate);
+  const endYMD = getRecordYMD(state.customEndDate);
+  if (startYMD && endYMD && startYMD > endYMD) {
+    return { start: endYMD, end: startYMD };
+  }
+  return { start: startYMD, end: endYMD };
+}
+
 function setDateRangeFilter(mode) {
   state.dateFilterMode = mode;
   document.querySelectorAll('.chip-btn').forEach((btn) => {
@@ -920,13 +1175,15 @@ function setDateRangeFilter(mode) {
   const customBox = document.getElementById('custom-date-box');
   if (mode === 'custom') {
     customBox.style.display = 'flex';
-    if (!state.customStartDate) {
+    if (!state.customStartDate || !state.customEndDate) {
       const todayStr = getLocalNowISOString().slice(0, 10);
-      state.customStartDate = todayStr;
-      state.customEndDate = todayStr;
-      document.getElementById('filter-date-start').value = todayStr;
-      document.getElementById('filter-date-end').value = todayStr;
+      state.customStartDate = state.customStartDate || todayStr;
+      state.customEndDate = state.customEndDate || todayStr;
     }
+    const startInp = document.getElementById('filter-date-start');
+    const endInp = document.getElementById('filter-date-end');
+    if (startInp) startInp.value = state.customStartDate;
+    if (endInp) endInp.value = state.customEndDate;
     syncDmyFromInput('filter-date-start');
     syncDmyFromInput('filter-date-end');
   } else {
@@ -937,34 +1194,36 @@ function setDateRangeFilter(mode) {
 }
 
 function applyCustomDateRange() {
-  state.customStartDate = document.getElementById('filter-date-start').value;
-  state.customEndDate = document.getElementById('filter-date-end').value;
+  state.customStartDate = getRecordYMD(document.getElementById('filter-date-start')?.value);
+  state.customEndDate = getRecordYMD(document.getElementById('filter-date-end')?.value);
   renderAll();
 }
 
 function isRecordWithinSelectedDateRange(rec) {
   if (state.dateFilterMode === 'all') return true;
-  if (!rec.datetime) return false;
+  if (!rec || !rec.datetime) return false;
 
-  const recDateStr = rec.datetime.slice(0, 10); // YYYY-MM-DD
+  const recDateStr = getRecordYMD(rec.datetime);
+  if (!recDateStr) return false;
+
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const toYMD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const todayStr = toYMD(now);
 
   if (state.dateFilterMode === 'today') {
     return recDateStr === todayStr;
   }
 
   if (state.dateFilterMode === 'week') {
-    const startOfWeek = new Date(now);
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dayOfWeek = startOfWeek.getDay() || 7; // Lunes = 1 ... Domingo = 7
     startOfWeek.setDate(startOfWeek.getDate() - dayOfWeek + 1);
-    startOfWeek.setHours(0, 0, 0, 0);
     const endOfWeek = new Date(startOfWeek);
     endOfWeek.setDate(endOfWeek.getDate() + 6);
-    endOfWeek.setHours(23, 59, 59, 999);
-    const recDate = new Date(rec.datetime);
-    return recDate >= startOfWeek && recDate <= endOfWeek;
+    const startWeekStr = toYMD(startOfWeek);
+    const endWeekStr = toYMD(endOfWeek);
+    return recDateStr >= startWeekStr && recDateStr <= endWeekStr;
   }
 
   if (state.dateFilterMode === 'month') {
@@ -973,8 +1232,9 @@ function isRecordWithinSelectedDateRange(rec) {
   }
 
   if (state.dateFilterMode === 'custom') {
-    if (state.customStartDate && recDateStr < state.customStartDate) return false;
-    if (state.customEndDate && recDateStr > state.customEndDate) return false;
+    const { start, end } = getEffectiveCustomDateBounds();
+    if (start && recDateStr < start) return false;
+    if (end && recDateStr > end) return false;
     return true;
   }
 
@@ -984,17 +1244,30 @@ function isRecordWithinSelectedDateRange(rec) {
 function getRecordsForPeriod() {
   return state.records
     .filter(isRecordWithinSelectedDateRange)
-    .sort((a, b) => (b.datetime || '').localeCompare(a.datetime || ''));
+    .sort((a, b) => normalizeDateTimeString(b.datetime).localeCompare(normalizeDateTimeString(a.datetime)));
+}
+
+function getEffectiveCommission(r) {
+  if (!r || isRecordOnlyPeriapical(r)) return 0;
+  return Math.max(0, parseAmountSafe(r.commission));
 }
 
 function getPaymentSplit(r) {
-  const amt = Number(r.amount) || 0;
-  if (r.paymentMethod === 'Mixto') {
-    const ef = Number(r.amountEfectivo) || 0;
-    const yp = Number(r.amountYape) || 0;
+  const amt = Math.max(0, parseAmountSafe(r?.amount));
+  const method = normalizePaymentMethodName(r?.paymentMethod);
+  if (method === 'Mixto') {
+    let ef = Math.max(0, parseAmountSafe(r.amountEfectivo));
+    let yp = Math.max(0, parseAmountSafe(r.amountYape));
+    if (ef === 0 && yp === 0 && amt > 0) {
+      ef = round2(amt / 2);
+      yp = round2(amt - ef);
+    } else if (Math.abs(round2(ef + yp) - amt) > 0.01) {
+      ef = Math.min(amt, ef);
+      yp = round2(amt - ef);
+    }
     return { efectivo: ef, yape: yp };
   }
-  if (r.paymentMethod === 'Yape') {
+  if (method === 'Yape') {
     return { efectivo: 0, yape: amt };
   }
   return { efectivo: amt, yape: 0 };
@@ -1030,57 +1303,79 @@ function isRecordOnlyPeriapical(r) {
 
 function getRecordPlateShares(r) {
   const plates = getRecordPlatesList(r);
-  const totalAmt = Number(r.amount) || 0;
-  const totalComm = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
+  const totalAmtCents = toCents(r.amount);
+  const totalCommCents = toCents(getEffectiveCommission(r));
 
   if (plates.length <= 1) {
-    return [{ plate: plates[0] || 'Panorámica', amount: totalAmt, comm: totalComm }];
+    return [{ plate: plates[0] || 'Panorámica', amount: fromCents(totalAmtCents), comm: fromCents(totalCommCents) }];
   }
 
   let sumTariffPrice = 0;
   let sumTariffComm = 0;
   plates.forEach((p) => {
     const t = state.tariffs[p] || { price: 0, commission: 0 };
-    sumTariffPrice += Number(t.price) || 0;
+    sumTariffPrice += parseAmountSafe(t.price);
     if (p !== 'Periapical') {
-      sumTariffComm += Number(t.commission) || 0;
+      sumTariffComm += parseAmountSafe(t.commission);
     }
   });
 
-  let accAmt = 0;
-  let accComm = 0;
+  let accAmtCents = 0;
+  let accCommCents = 0;
   const nonPeriapicalCount = plates.filter((p) => p !== 'Periapical').length;
 
   return plates.map((p, idx) => {
     const isLast = idx === plates.length - 1;
     const t = state.tariffs[p] || { price: 0, commission: 0 };
-    let shareAmt = 0;
+    let shareAmtCents = 0;
     if (isLast) {
-      shareAmt = Math.max(0, Math.round((totalAmt - accAmt) * 100) / 100);
+      shareAmtCents = Math.max(0, totalAmtCents - accAmtCents);
     } else if (sumTariffPrice > 0) {
-      shareAmt = Math.round(((Number(t.price) || 0) / sumTariffPrice) * totalAmt * 100) / 100;
-      accAmt += shareAmt;
+      shareAmtCents = Math.round((parseAmountSafe(t.price) / sumTariffPrice) * totalAmtCents);
+      accAmtCents += shareAmtCents;
     } else {
-      shareAmt = Math.round((totalAmt / plates.length) * 100) / 100;
-      accAmt += shareAmt;
+      shareAmtCents = Math.round(totalAmtCents / plates.length);
+      accAmtCents += shareAmtCents;
     }
 
-    let shareComm = 0;
+    let shareCommCents = 0;
     if (p === 'Periapical') {
-      shareComm = 0;
-    } else if (isLast || (nonPeriapicalCount === 1)) {
-      shareComm = Math.max(0, Math.round((totalComm - accComm) * 100) / 100);
-      accComm += shareComm;
+      shareCommCents = 0;
+    } else if (isLast || nonPeriapicalCount === 1) {
+      shareCommCents = Math.max(0, totalCommCents - accCommCents);
+      accCommCents += shareCommCents;
     } else if (sumTariffComm > 0) {
-      shareComm = Math.round(((Number(t.commission) || 0) / sumTariffComm) * totalComm * 100) / 100;
-      accComm += shareComm;
+      shareCommCents = Math.round((parseAmountSafe(t.commission) / sumTariffComm) * totalCommCents);
+      accCommCents += shareCommCents;
     } else {
-      shareComm = Math.round((totalComm / Math.max(1, nonPeriapicalCount)) * 100) / 100;
-      accComm += shareComm;
+      shareCommCents = Math.round(totalCommCents / Math.max(1, nonPeriapicalCount));
+      accCommCents += shareCommCents;
     }
 
-    return { plate: p, amount: shareAmt, comm: shareComm };
+    return { plate: p, amount: fromCents(shareAmtCents), comm: fromCents(shareCommCents) };
   });
+}
+
+function hasActiveTableFilters() {
+  const q = (document.getElementById('search-input')?.value || '').trim();
+  const docFilter = document.getElementById('filter-doctor')?.value || 'ALL';
+  const commFilter = document.getElementById('filter-comm-status')?.value || 'ALL';
+  const plateFilter = document.getElementById('filter-plate')?.value || 'ALL';
+  const payFilter = document.getElementById('filter-payment')?.value || 'ALL';
+  const provFilter = document.getElementById('filter-province')?.value || 'ALL';
+  return Boolean(
+    q ||
+    docFilter !== 'ALL' ||
+    commFilter !== 'ALL' ||
+    plateFilter !== 'ALL' ||
+    payFilter !== 'ALL' ||
+    provFilter !== 'ALL'
+  );
+}
+
+function clearAllTableFilters() {
+  resetAllTableFiltersForImport();
+  renderAll();
 }
 
 function getFilteredRecordsForTable() {
@@ -1094,10 +1389,11 @@ function getFilteredRecordsForTable() {
 
   return periodRecords.filter((r) => {
     if (docFilter !== 'ALL' && r.doctor !== docFilter) return false;
-    if (commFilter === 'PENDING' && ((Number(r.commission) || 0) <= 0 || r.commissionPaid)) return false;
-    if (commFilter === 'PAID' && ((Number(r.commission) || 0) <= 0 || !r.commissionPaid)) return false;
+    const effComm = getEffectiveCommission(r);
+    if (commFilter === 'PENDING' && (effComm <= 0 || r.commissionPaid)) return false;
+    if (commFilter === 'PAID' && (effComm <= 0 || !r.commissionPaid)) return false;
     if (plateFilter !== 'ALL' && !getRecordPlatesList(r).includes(plateFilter)) return false;
-    if (payFilter !== 'ALL' && r.paymentMethod !== payFilter) return false;
+    if (payFilter !== 'ALL' && normalizePaymentMethodName(r.paymentMethod) !== payFilter) return false;
     if (provFilter !== 'ALL' && r.province !== provFilter) return false;
     if (q) {
       const hay = `${r.patient} ${r.doctor} ${r.province} ${r.plateType}`.toLowerCase();
@@ -1343,21 +1639,22 @@ function handleSaveOrder(e) {
   ensureCatalogEntry(state.doctors, doctor);
   ensureCatalogEntry(state.provinces, province);
 
-  const newRecord = {
+  const newRecord = sanitizeStoredRecord({
     id: 'ORD-' + Date.now(),
-    datetime,
+    datetime: normalizeDateTimeString(datetime),
     patient,
     doctor,
     province,
     plateType,
     plateTypes,
-    amount,
-    commission,
+    amount: parseAmountSafe(amount),
+    commission: parseAmountSafe(commission),
     paymentMethod,
-    amountEfectivo,
-    amountYape,
-    commissionPaid
-  };
+    amountEfectivo: parseAmountSafe(amountEfectivo),
+    amountYape: parseAmountSafe(amountYape),
+    commissionPaid,
+    updatedAt: Date.now()
+  });
 
   state.records.unshift(newRecord);
   saveStateToStorage();
@@ -1540,21 +1837,22 @@ function handleUpdateOrder(e) {
   ensureCatalogEntry(state.doctors, doctor);
   ensureCatalogEntry(state.provinces, province);
 
-  state.records[idx] = {
+  state.records[idx] = sanitizeStoredRecord({
     ...state.records[idx],
-    datetime: document.getElementById('edit-datetime').value,
+    datetime: normalizeDateTimeString(document.getElementById('edit-datetime').value),
     patient: document.getElementById('edit-patient').value.trim(),
     doctor,
     province,
     plateType,
     plateTypes,
     paymentMethod,
-    amount,
-    amountEfectivo,
-    amountYape,
-    commission,
-    commissionPaid: onlyPeriapical || commission <= 0 ? false : document.getElementById('edit-comm-paid').value === 'true'
-  };
+    amount: parseAmountSafe(amount),
+    amountEfectivo: parseAmountSafe(amountEfectivo),
+    amountYape: parseAmountSafe(amountYape),
+    commission: parseAmountSafe(commission),
+    commissionPaid: onlyPeriapical || commission <= 0 ? false : document.getElementById('edit-comm-paid').value === 'true',
+    updatedAt: Date.now()
+  });
 
   saveStateToStorage();
   populateDatalists();
@@ -1622,7 +1920,7 @@ document.getElementById('confirm-delete-btn').addEventListener('click', () => {
 function getExpensesForPeriod() {
   return (state.expenses || [])
     .filter(isRecordWithinSelectedDateRange)
-    .sort((a, b) => (b.datetime || '').localeCompare(a.datetime || ''));
+    .sort((a, b) => normalizeDateTimeString(b.datetime).localeCompare(normalizeDateTimeString(a.datetime)));
 }
 
 function getFilteredExpensesForTable() {
@@ -1670,15 +1968,16 @@ function handleSaveExpense(e) {
     return;
   }
 
-  const newExpense = {
+  const newExpense = sanitizeStoredExpense({
     id: 'EGR-' + Date.now(),
-    datetime,
+    datetime: normalizeDateTimeString(datetime),
     concept,
     category,
-    amount,
+    amount: parseAmountSafe(amount),
     paymentMethod,
-    note
-  };
+    note,
+    updatedAt: Date.now()
+  });
 
   if (!Array.isArray(state.expenses)) state.expenses = [];
   state.expenses.unshift(newExpense);
@@ -1717,15 +2016,16 @@ function handleUpdateExpense(e) {
     return;
   }
 
-  state.expenses[idx] = {
+  state.expenses[idx] = sanitizeStoredExpense({
     ...state.expenses[idx],
-    datetime: document.getElementById('edit-exp-datetime').value || getLocalNowISOString(),
+    datetime: normalizeDateTimeString(document.getElementById('edit-exp-datetime').value || getLocalNowISOString()),
     concept,
     category: document.getElementById('edit-exp-category').value || 'Otros',
     paymentMethod: document.getElementById('edit-exp-payment').value || 'Efectivo',
-    amount,
-    note: (document.getElementById('edit-exp-note')?.value || '').trim()
-  };
+    amount: parseAmountSafe(amount),
+    note: (document.getElementById('edit-exp-note')?.value || '').trim(),
+    updatedAt: Date.now()
+  });
 
   saveStateToStorage();
   closeModal('edit-expense-modal');
@@ -1734,25 +2034,25 @@ function handleUpdateExpense(e) {
 }
 
 function renderExpensesView(periodExpenses) {
-  let totalExp = 0;
-  let expEfec = 0;
-  let expYape = 0;
+  let totalExpCents = 0;
+  let expEfecCents = 0;
+  let expYapeCents = 0;
 
   periodExpenses.forEach((ex) => {
-    const amt = Number(ex.amount) || 0;
-    totalExp += amt;
-    if (ex.paymentMethod === 'Yape') expYape += amt;
-    else expEfec += amt;
+    const cents = toCents(ex.amount);
+    totalExpCents += cents;
+    if (normalizePaymentMethodName(ex.paymentMethod) === 'Yape') expYapeCents += cents;
+    else expEfecCents += cents;
   });
 
   const kpiTot = document.getElementById('exp-kpi-total');
-  if (kpiTot) kpiTot.textContent = formatCurrency(totalExp);
+  if (kpiTot) kpiTot.textContent = formatCurrency(fromCents(totalExpCents));
   const kpiCnt = document.getElementById('exp-kpi-count');
   if (kpiCnt) kpiCnt.textContent = `${periodExpenses.length} egreso(s) en el periodo`;
   const kpiEf = document.getElementById('exp-kpi-efectivo');
-  if (kpiEf) kpiEf.textContent = formatCurrency(expEfec);
+  if (kpiEf) kpiEf.textContent = formatCurrency(fromCents(expEfecCents));
   const kpiYp = document.getElementById('exp-kpi-yape');
-  if (kpiYp) kpiYp.textContent = formatCurrency(expYape);
+  if (kpiYp) kpiYp.textContent = formatCurrency(fromCents(expYapeCents));
 
   const filtered = getFilteredExpensesForTable();
   const subtitle = document.getElementById('expenses-table-subtitle');
@@ -1779,13 +2079,14 @@ function renderExpensesView(periodExpenses) {
     return;
   }
 
-  let sumFiltered = 0;
+  let sumFilteredCents = 0;
   tbody.innerHTML = filtered
     .map((ex) => {
-      const amt = Number(ex.amount) || 0;
-      sumFiltered += amt;
+      const amtCents = toCents(ex.amount);
+      const amt = fromCents(amtCents);
+      sumFilteredCents += amtCents;
       const payBadge =
-        ex.paymentMethod === 'Yape'
+        normalizePaymentMethodName(ex.paymentMethod) === 'Yape'
           ? `<span class="badge badge-yape">📱 Yape</span>`
           : `<span class="badge badge-efectivo">💵 Efectivo</span>`;
 
@@ -1819,7 +2120,7 @@ function renderExpensesView(periodExpenses) {
   tfoot.innerHTML = `
     <tr>
       <td colspan="5" style="text-align: right;">TOTAL EGRESOS FILTRADOS (${filtered.length} registros):</td>
-      <td style="text-align: right; color: var(--danger-600);">- ${formatCurrency(sumFiltered)}</td>
+      <td style="text-align: right; color: var(--danger-600);">- ${formatCurrency(fromCents(sumFilteredCents))}</td>
       <td></td>
     </tr>
   `;
@@ -1866,8 +2167,9 @@ function exportExpensesCSV() {
 
 function toggleCommissionStatus(id) {
   const rec = state.records.find((r) => r.id === id);
-  if (!rec || isRecordOnlyPeriapical(rec) || (Number(rec.commission) || 0) <= 0) return;
+  if (!rec || getEffectiveCommission(rec) <= 0) return;
   rec.commissionPaid = !rec.commissionPaid;
+  rec.updatedAt = Date.now();
   saveStateToStorage();
   renderAll();
   showToast(
@@ -1880,9 +2182,11 @@ function toggleCommissionStatus(id) {
 function markAllDoctorCommissionsPaid(doctorName) {
   const periodRecords = getRecordsForPeriod();
   let count = 0;
+  const nowTs = Date.now();
   periodRecords.forEach((r) => {
-    if (r.doctor === doctorName && !r.commissionPaid && r.commission > 0) {
+    if (r.doctor === doctorName && !r.commissionPaid && getEffectiveCommission(r) > 0) {
       r.commissionPaid = true;
+      r.updatedAt = nowTs;
       count++;
     }
   });
@@ -1968,12 +2272,13 @@ function populateDatalists() {
 }
 
 function getPeriodLabelText() {
+  const { start, end } = getEffectiveCustomDateBounds();
   const labels = {
     today: 'Hoy',
     week: 'Esta Semana',
     month: 'Este Mes',
     all: 'Todos los Registros Históricos',
-    custom: `Personalizado (${formatYMDToDMY(state.customStartDate)} al ${formatYMDToDMY(state.customEndDate)})`
+    custom: `Personalizado (${formatYMDToDMY(start)} al ${formatYMDToDMY(end)})`
   };
   return labels[state.dateFilterMode] || 'Periodo Seleccionado';
 }
@@ -1991,7 +2296,7 @@ function renderAll() {
 
   renderKPIs(periodRecords, periodExpenses);
   renderDoctorFilterBanner(periodRecords);
-  renderMainTable(tableRecords);
+  renderMainTable(tableRecords, periodRecords.length);
   renderExpensesView(periodExpenses);
   renderCashClosing(periodRecords, periodExpenses);
   renderAnalyticsDashboard(periodRecords, periodExpenses);
@@ -2009,18 +2314,22 @@ function renderDoctorFilterBanner(periodRecords) {
   }
 
   const docRecords = periodRecords.filter((r) => r.doctor === selectedDoc);
-  let totalAmt = 0;
-  let pendingComm = 0;
-  let paidComm = 0;
+  let totalAmtCents = 0;
+  let pendingCommCents = 0;
+  let paidCommCents = 0;
 
   docRecords.forEach((r) => {
-    totalAmt += Number(r.amount) || 0;
-    const com = Number(r.commission) || 0;
-    if (com > 0) {
-      if (r.commissionPaid) paidComm += com;
-      else pendingComm += com;
+    totalAmtCents += toCents(r.amount);
+    const comCents = toCents(getEffectiveCommission(r));
+    if (comCents > 0) {
+      if (r.commissionPaid) paidCommCents += comCents;
+      else pendingCommCents += comCents;
     }
   });
+
+  const totalAmt = fromCents(totalAmtCents);
+  const pendingComm = fromCents(pendingCommCents);
+  const paidComm = fromCents(paidCommCents);
 
   banner.style.display = 'flex';
   banner.innerHTML = `
@@ -2046,48 +2355,59 @@ function renderDoctorFilterBanner(periodRecords) {
 }
 
 function renderKPIs(records, expenses = []) {
-  let totalProd = 0;
-  let totalComm = 0;
-  let pendingComm = 0;
-  let paidComm = 0;
-  let totalEfectivo = 0;
-  let totalYape = 0;
+  let totalProdCents = 0;
+  let totalCommCents = 0;
+  let pendingCommCents = 0;
+  let paidCommCents = 0;
+  let totalEfectivoCents = 0;
+  let totalYapeCents = 0;
   let countEfectivo = 0;
   let countYape = 0;
   let countMixto = 0;
   let totalStudiesCount = 0;
 
   records.forEach((r) => {
-    const amt = Number(r.amount) || 0;
-    const com = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
-    totalProd += amt;
-    totalComm += com;
+    const amtCents = toCents(r.amount);
+    const comCents = toCents(getEffectiveCommission(r));
+    totalProdCents += amtCents;
+    totalCommCents += comCents;
     totalStudiesCount += getRecordPlatesList(r).length;
-    if (com > 0) {
-      if (r.commissionPaid) paidComm += com;
-      else pendingComm += com;
+    if (comCents > 0) {
+      if (r.commissionPaid) paidCommCents += comCents;
+      else pendingCommCents += comCents;
     }
 
     const split = getPaymentSplit(r);
-    totalEfectivo += split.efectivo;
-    totalYape += split.yape;
+    totalEfectivoCents += toCents(split.efectivo);
+    totalYapeCents += toCents(split.yape);
 
-    if (r.paymentMethod === 'Mixto') countMixto++;
-    else if (r.paymentMethod === 'Yape') countYape++;
+    const method = normalizePaymentMethodName(r.paymentMethod);
+    if (method === 'Mixto') countMixto++;
+    else if (method === 'Yape') countYape++;
     else countEfectivo++;
   });
 
-  let totalExpenses = 0;
-  let expEfectivo = 0;
-  let expYape = 0;
+  let totalExpensesCents = 0;
+  let expEfectivoCents = 0;
+  let expYapeCents = 0;
   expenses.forEach((ex) => {
-    const amt = Number(ex.amount) || 0;
-    totalExpenses += amt;
-    if (ex.paymentMethod === 'Yape') expYape += amt;
-    else expEfectivo += amt;
+    const amtCents = toCents(ex.amount);
+    totalExpensesCents += amtCents;
+    if (normalizePaymentMethodName(ex.paymentMethod) === 'Yape') expYapeCents += amtCents;
+    else expEfectivoCents += amtCents;
   });
 
-  const netProfit = totalProd - totalComm - totalExpenses;
+  const totalProd = fromCents(totalProdCents);
+  const totalComm = fromCents(totalCommCents);
+  const pendingComm = fromCents(pendingCommCents);
+  const paidComm = fromCents(paidCommCents);
+  const totalEfectivo = fromCents(totalEfectivoCents);
+  const totalYape = fromCents(totalYapeCents);
+  const totalExpenses = fromCents(totalExpensesCents);
+  const expEfectivo = fromCents(expEfectivoCents);
+  const expYape = fromCents(expYapeCents);
+
+  const netProfit = fromCents(totalProdCents - totalCommCents - totalExpensesCents);
   const marginPct = totalProd > 0 ? ((netProfit / totalProd) * 100).toFixed(1) : '0.0';
 
   document.getElementById('kpi-total-prod').textContent = formatCurrency(totalProd);
@@ -2136,11 +2456,22 @@ function getSmartReportTitle() {
   return titlesByMode[state.dateFilterMode] || 'INFORME DEL PERIODO';
 }
 
-function renderMainTable(records) {
+function renderMainTable(records, totalPeriodCount = records.length) {
   const tbody = document.getElementById('records-tbody');
   const tfoot = document.getElementById('records-tfoot');
-  document.getElementById('table-results-subtitle').textContent =
-    `${records.length} registro(s) encontrados en "${getPeriodLabelText()}"`;
+  const subtitleEl = document.getElementById('table-results-subtitle');
+  const extraFilters = hasActiveTableFilters();
+
+  if (subtitleEl) {
+    if (extraFilters) {
+      subtitleEl.innerHTML =
+        `Mostrando <strong>${records.length}</strong> de ${totalPeriodCount} orden(es) en "${escapeHTML(getPeriodLabelText())}" · ` +
+        `<span style="color: #b45309; font-weight: 700;">Filtros de tabla activos</span> ` +
+        `<button type="button" onclick="clearAllTableFilters()" style="margin-left: 6px; padding: 1px 8px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 0.74rem; font-weight: 700; cursor: pointer;">✕ Limpiar filtros</button>`;
+    } else {
+      subtitleEl.textContent = `${records.length} orden(es) encontradas en "${getPeriodLabelText()}"`;
+    }
+  }
 
   if (records.length === 0) {
     tbody.innerHTML = `
@@ -2157,20 +2488,27 @@ function renderMainTable(records) {
     return;
   }
 
-  let sumAmount = 0;
-  let sumComm = 0;
+  let sumAmountCents = 0;
+  let sumCommCents = 0;
+  let totalStudiesCount = 0;
 
   tbody.innerHTML = records
     .map((r) => {
-      const amt = Number(r.amount) || 0;
+      const amtCents = toCents(r.amount);
       const onlyPer = isRecordOnlyPeriapical(r);
-      const com = onlyPer ? 0 : Number(r.commission) || 0;
-      const net = amt - com;
-      sumAmount += amt;
-      sumComm += com;
+      const comCents = onlyPer ? 0 : toCents(r.commission);
+      const netCents = amtCents - comCents;
+
+      const amt = fromCents(amtCents);
+      const com = fromCents(comCents);
+      const net = fromCents(netCents);
+
+      sumAmountCents += amtCents;
+      sumCommCents += comCents;
+      totalStudiesCount += getRecordPlatesList(r).length;
 
       let commBadge = '';
-      if (onlyPer || com <= 0) {
+      if (onlyPer || comCents <= 0) {
         commBadge = `<span class="badge" style="background: var(--slate-100); color: var(--slate-500);">Sin comisión</span>`;
       } else {
         commBadge = `<span class="badge ${r.commissionPaid ? 'badge-paid' : 'badge-pending'}" onclick="toggleCommissionStatus('${r.id}')" title="Clic para cambiar entre Pendiente y Cancelado">
@@ -2178,13 +2516,14 @@ function renderMainTable(records) {
         </span>`;
       }
 
+      const method = normalizePaymentMethodName(r.paymentMethod);
       let payBadge = '';
-      if (r.paymentMethod === 'Mixto') {
+      if (method === 'Mixto') {
         const split = getPaymentSplit(r);
         payBadge = `<span class="badge badge-mixto" title="Efectivo: ${formatCurrency(split.efectivo)} + Yape: ${formatCurrency(split.yape)}">
-          🔀 Mixto (Ef: S/ ${split.efectivo} | Yp: S/ ${split.yape})
+          🔀 Mixto (Ef: S/ ${split.efectivo.toFixed(2)} | Yp: S/ ${split.yape.toFixed(2)})
         </span>`;
-      } else if (r.paymentMethod === 'Yape') {
+      } else if (method === 'Yape') {
         payBadge = `<span class="badge badge-yape">📱 Yape</span>`;
       } else {
         payBadge = `<span class="badge badge-efectivo">💵 Efectivo</span>`;
@@ -2224,10 +2563,12 @@ function renderMainTable(records) {
     })
     .join('');
 
-  const sumNet = sumAmount - sumComm;
+  const sumAmount = fromCents(sumAmountCents);
+  const sumComm = fromCents(sumCommCents);
+  const sumNet = fromCents(sumAmountCents - sumCommCents);
   tfoot.innerHTML = `
     <tr>
-      <td colspan="6" style="text-align: right;">TOTALES DE LA TABLA FILTRADA (${records.length} estudios):</td>
+      <td colspan="6" style="text-align: right;">TOTALES DE LA TABLA (${records.length} órdenes · ${totalStudiesCount} estudios):</td>
       <td style="text-align: right; color: var(--slate-900);">${formatCurrency(sumAmount)}</td>
       <td style="text-align: right; color: var(--amber-600);">${formatCurrency(sumComm)}</td>
       <td style="text-align: right; color: var(--brand-emerald-700);">${formatCurrency(sumNet)}</td>
@@ -2247,32 +2588,32 @@ function renderCashClosing(records, expenses = []) {
     reportTitleEl.textContent = getSmartReportTitle();
   }
 
-  let totalProd = 0;
-  let totalComm = 0;
-  let paidComm = 0;
-  let pendingComm = 0;
-  let efectivoAmt = 0;
+  let totalProdCents = 0;
+  let totalCommCents = 0;
+  let paidCommCents = 0;
+  let pendingCommCents = 0;
+  let efectivoCents = 0;
   let efectivoCnt = 0;
-  let yapeAmt = 0;
+  let yapeCents = 0;
   let yapeCnt = 0;
   let mixtoCnt = 0;
   let totalPlatesCount = 0;
 
-  let totalExpenses = 0;
-  let expEfectivo = 0;
-  let expYape = 0;
+  let totalExpensesCents = 0;
+  let expEfectivoCents = 0;
+  let expYapeCents = 0;
   expenses.forEach((ex) => {
-    const amt = Number(ex.amount) || 0;
-    totalExpenses += amt;
-    if (ex.paymentMethod === 'Yape') expYape += amt;
-    else expEfectivo += amt;
+    const amtCents = toCents(ex.amount);
+    totalExpensesCents += amtCents;
+    if (normalizePaymentMethodName(ex.paymentMethod) === 'Yape') expYapeCents += amtCents;
+    else expEfectivoCents += amtCents;
   });
 
   const plateMeta = {
-    'Tomografía Cone Beam': { label: 'Tomografía', count: 0, amount: 0, comm: 0, color: 'var(--brand-emerald-700)', bg: 'var(--brand-emerald-50)' },
-    'Panorámica': { label: 'P. Panorámica', count: 0, amount: 0, comm: 0, color: 'var(--med-blue-700)', bg: 'var(--med-blue-50)' },
-    'Cefalométrica': { label: 'Cefalométrica', count: 0, amount: 0, comm: 0, color: '#0f766e', bg: '#f0fdfa' },
-    'Periapical': { label: 'Periapical', count: 0, amount: 0, comm: 0, color: '#4338ca', bg: '#eef2ff' }
+    'Tomografía Cone Beam': { label: 'Tomografía', count: 0, amountCents: 0, commCents: 0, color: 'var(--brand-emerald-700)', bg: 'var(--brand-emerald-50)' },
+    'Panorámica': { label: 'P. Panorámica', count: 0, amountCents: 0, commCents: 0, color: 'var(--med-blue-700)', bg: 'var(--med-blue-50)' },
+    'Cefalométrica': { label: 'Cefalométrica', count: 0, amountCents: 0, commCents: 0, color: '#0f766e', bg: '#f0fdfa' },
+    'Periapical': { label: 'Periapical', count: 0, amountCents: 0, commCents: 0, color: '#4338ca', bg: '#eef2ff' }
   };
 
   const byPlate = {};
@@ -2286,21 +2627,22 @@ function renderCashClosing(records, expenses = []) {
   const byDoctor = {};
 
   records.forEach((r) => {
-    const amt = Number(r.amount) || 0;
-    const com = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
-    totalProd += amt;
-    totalComm += com;
-    if (com > 0) {
-      if (r.commissionPaid) paidComm += com;
-      else pendingComm += com;
+    const amtCents = toCents(r.amount);
+    const comCents = toCents(getEffectiveCommission(r));
+    totalProdCents += amtCents;
+    totalCommCents += comCents;
+    if (comCents > 0) {
+      if (r.commissionPaid) paidCommCents += comCents;
+      else pendingCommCents += comCents;
     }
 
     const split = getPaymentSplit(r);
-    efectivoAmt += split.efectivo;
-    yapeAmt += split.yape;
+    efectivoCents += toCents(split.efectivo);
+    yapeCents += toCents(split.yape);
 
-    if (r.paymentMethod === 'Mixto') mixtoCnt++;
-    else if (r.paymentMethod === 'Yape') yapeCnt++;
+    const method = normalizePaymentMethodName(r.paymentMethod);
+    if (method === 'Mixto') mixtoCnt++;
+    else if (method === 'Yape') yapeCnt++;
     else efectivoCnt++;
 
     const shares = getRecordPlateShares(r);
@@ -2308,25 +2650,35 @@ function renderCashClosing(records, expenses = []) {
       if (!byPlate[sh.plate]) {
         byPlate[sh.plate] = plateMeta[sh.plate]
           ? { ...plateMeta[sh.plate] }
-          : { label: sh.plate, count: 0, amount: 0, comm: 0, color: 'var(--slate-800)', bg: 'var(--slate-50)' };
+          : { label: sh.plate, count: 0, amountCents: 0, commCents: 0, color: 'var(--slate-800)', bg: 'var(--slate-50)' };
       }
       byPlate[sh.plate].count++;
-      byPlate[sh.plate].amount += sh.amount;
-      byPlate[sh.plate].comm += sh.comm;
+      byPlate[sh.plate].amountCents += toCents(sh.amount);
+      byPlate[sh.plate].commCents += toCents(sh.comm);
       totalPlatesCount++;
     });
 
     const doc = r.doctor || 'Sin Especificar';
     if (!byDoctor[doc]) {
-      byDoctor[doc] = { count: 0, amount: 0, comm: 0 };
+      byDoctor[doc] = { count: 0, amountCents: 0, commCents: 0 };
     }
     byDoctor[doc].count++;
-    byDoctor[doc].amount += amt;
-    byDoctor[doc].comm += com;
+    byDoctor[doc].amountCents += amtCents;
+    byDoctor[doc].commCents += comCents;
   });
 
+  const totalProd = fromCents(totalProdCents);
+  const totalComm = fromCents(totalCommCents);
+  const paidComm = fromCents(paidCommCents);
+  const pendingComm = fromCents(pendingCommCents);
+  const efectivoAmt = fromCents(efectivoCents);
+  const yapeAmt = fromCents(yapeCents);
+  const totalExpenses = fromCents(totalExpensesCents);
+  const expEfectivo = fromCents(expEfectivoCents);
+  const expYape = fromCents(expYapeCents);
+
   document.getElementById('cash-period-subtitle').textContent =
-    `Periodo evaluado: ${getPeriodLabelText()} · Estudios: ${totalPlatesCount} · Egresos: ${expenses.length}`;
+    `Periodo evaluado: ${getPeriodLabelText()} · Órdenes: ${records.length} · Estudios: ${totalPlatesCount} · Egresos: ${expenses.length}`;
 
   // Resumen superior destacado de cantidades de exámenes (+ Egresos en Tomografías/Radiografías)
   const countsStrip = document.getElementById('cash-exam-counts-strip');
@@ -2335,7 +2687,7 @@ function renderCashClosing(records, expenses = []) {
       <div class="report-exam-count-card" style="background: ${item.bg};">
         <div>
           <span class="exam-label" style="color: ${item.color};">${escapeHTML(item.label)}</span>
-          <div class="exam-sub">Total: ${formatCurrency(item.amount)}</div>
+          <div class="exam-sub">Total: ${formatCurrency(fromCents(item.amountCents))}</div>
         </div>
         <div class="exam-qty" style="color: ${item.color};">${item.count}</div>
       </div>
@@ -2358,7 +2710,7 @@ function renderCashClosing(records, expenses = []) {
     countsStrip.innerHTML = stripCards.join('');
   }
 
-  const netProfit = totalProd - totalComm - totalExpenses;
+  const netProfit = fromCents(totalProdCents - totalCommCents - totalExpensesCents);
 
   // 1. Balance Financiero
   document.getElementById('cash-financial-summary').innerHTML = `
@@ -2381,10 +2733,10 @@ function renderCashClosing(records, expenses = []) {
   `;
 
   // 2. Desglose por Método de Pago (incluyendo descuento de egresos por medio de pago)
-  const efecPct = totalProd > 0 ? Math.round((efectivoAmt / totalProd) * 100) : 0;
-  const yapePct = totalProd > 0 ? Math.round((yapeAmt / totalProd) * 100) : 0;
-  const netCashBox = efectivoAmt - paidComm - expEfectivo;
-  const netYapeBox = yapeAmt - expYape;
+  const efecPct = totalProdCents > 0 ? Math.round((efectivoCents / totalProdCents) * 100) : 0;
+  const yapePct = totalProdCents > 0 ? Math.round((yapeCents / totalProdCents) * 100) : 0;
+  const netCashBox = fromCents(efectivoCents - paidCommCents - expEfectivoCents);
+  const netYapeBox = fromCents(yapeCents - expYapeCents);
 
   document.getElementById('cash-payment-breakdown').innerHTML = `
     <div class="breakdown-item" style="flex-direction: column; align-items: stretch;">
@@ -2429,8 +2781,8 @@ function renderCashClosing(records, expenses = []) {
             <div style="font-size: 0.78rem; color: var(--slate-500);">Cantidad: <strong>${info.count}</strong> estudio(s)</div>
           </div>
           <div style="text-align: right;">
-            <strong>${formatCurrency(info.amount)}</strong>
-            <div style="font-size: 0.75rem; color: var(--amber-600);">Com: ${formatCurrency(info.comm)}</div>
+            <strong>${formatCurrency(fromCents(info.amountCents))}</strong>
+            <div style="font-size: 0.75rem; color: var(--amber-600);">Com: ${formatCurrency(fromCents(info.commCents))}</div>
           </div>
         </div>
       `
@@ -2444,7 +2796,7 @@ function renderCashClosing(records, expenses = []) {
   `;
 
   // 4. Tabla de Doctores en el Cierre (si existiera en el DOM)
-  const docRows = Object.entries(byDoctor).sort((a, b) => b[1].amount - a[1].amount);
+  const docRows = Object.entries(byDoctor).sort((a, b) => b[1].amountCents - a[1].amountCents);
   const cashDocsTbody = document.getElementById('cash-doctors-tbody');
   if (cashDocsTbody) {
     if (docRows.length === 0) {
@@ -2456,9 +2808,9 @@ function renderCashClosing(records, expenses = []) {
           <tr>
             <td><strong>${escapeHTML(doc)}</strong></td>
             <td style="text-align: center;">${d.count}</td>
-            <td style="text-align: right;">${formatCurrency(d.amount)}</td>
-            <td style="text-align: right; color: var(--amber-600); font-weight: 700;">${formatCurrency(d.comm)}</td>
-            <td style="text-align: right; color: var(--brand-emerald-700); font-weight: 700;">${formatCurrency(d.amount - d.comm)}</td>
+            <td style="text-align: right;">${formatCurrency(fromCents(d.amountCents))}</td>
+            <td style="text-align: right; color: var(--amber-600); font-weight: 700;">${formatCurrency(fromCents(d.commCents))}</td>
+            <td style="text-align: right; color: var(--brand-emerald-700); font-weight: 700;">${formatCurrency(fromCents(d.amountCents - d.commCents))}</td>
           </tr>
         `
         )
@@ -2477,13 +2829,13 @@ function renderAnalyticsDashboard(records, expenses = []) {
   const docMap = {};
   records.forEach((r) => {
     const doc = r.doctor || 'Sin especificar';
-    if (!docMap[doc]) docMap[doc] = { count: 0, amount: 0, comm: 0 };
+    if (!docMap[doc]) docMap[doc] = { count: 0, amountCents: 0, commCents: 0 };
     docMap[doc].count++;
-    docMap[doc].amount += Number(r.amount) || 0;
-    docMap[doc].comm += Number(r.commission) || 0;
+    docMap[doc].amountCents += toCents(r.amount);
+    docMap[doc].commCents += toCents(getEffectiveCommission(r));
   });
 
-  const docRanking = Object.entries(docMap).sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount);
+  const docRanking = Object.entries(docMap).sort((a, b) => b[1].count - a[1].count || b[1].amountCents - a[1].amountCents);
   const maxDocCount = docRanking.length > 0 ? docRanking[0][1].count : 1;
 
   const docContainer = document.getElementById('analytics-doctors-ranking');
@@ -2493,6 +2845,9 @@ function renderAnalyticsDashboard(records, expenses = []) {
     docContainer.innerHTML = docRanking
       .map(([doc, info], idx) => {
         const pct = Math.round((info.count / maxDocCount) * 100);
+        const amt = fromCents(info.amountCents);
+        const comm = fromCents(info.commCents);
+        const net = fromCents(info.amountCents - info.commCents);
         return `
           <div class="ranking-item">
             <div class="ranking-top">
@@ -2502,15 +2857,15 @@ function renderAnalyticsDashboard(records, expenses = []) {
               </div>
               <div style="text-align: right;">
                 <span class="badge badge-panoramica">${info.count} placas</span>
-                <strong style="margin-left: 0.4rem;">${formatCurrency(info.amount)}</strong>
+                <strong style="margin-left: 0.4rem;">${formatCurrency(amt)}</strong>
               </div>
             </div>
             <div class="progress-bar-wrap">
               <div class="progress-bar-fill" style="width: ${pct}%; background: linear-gradient(90deg, var(--med-blue-600), var(--brand-emerald-500));"></div>
             </div>
             <div style="font-size: 0.74rem; color: var(--slate-500); margin-top: 0.25rem; display: flex; justify-content: space-between;">
-              <span>Comisión generada: ${formatCurrency(info.comm)}</span>
-              <span>Aporte Neto BioDent: ${formatCurrency(info.amount - info.comm)}</span>
+              <span>Comisión generada: ${formatCurrency(comm)}</span>
+              <span>Aporte Neto BioDent: ${formatCurrency(net)}</span>
             </div>
           </div>
         `;
@@ -2622,36 +2977,39 @@ function renderAnalyticsDashboard(records, expenses = []) {
   }
 
   // 4. Métricas Financieras de Rendimiento (incluye descuento de Egresos diarios)
-  let totalAmt = 0;
-  let totalComm = 0;
-  let totalExp = 0;
+  let totalAmtCents = 0;
+  let totalCommCents = 0;
+  let totalExpCents = 0;
   const byDay = {};
 
   records.forEach((r) => {
-    const amt = Number(r.amount) || 0;
-    const com = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
-    totalAmt += amt;
-    totalComm += com;
-    const dayKey = (r.datetime || '').slice(0, 10);
+    const amtCents = toCents(r.amount);
+    const comCents = toCents(getEffectiveCommission(r));
+    totalAmtCents += amtCents;
+    totalCommCents += comCents;
+    const dayKey = getRecordYMD(r.datetime);
     if (dayKey) {
-      if (!byDay[dayKey]) byDay[dayKey] = { prod: 0, exp: 0, net: 0, count: 0 };
-      byDay[dayKey].prod += amt;
-      byDay[dayKey].net += amt - com;
+      if (!byDay[dayKey]) byDay[dayKey] = { prodCents: 0, expCents: 0, netCents: 0, count: 0 };
+      byDay[dayKey].prodCents += amtCents;
+      byDay[dayKey].netCents += amtCents - comCents;
       byDay[dayKey].count++;
     }
   });
 
   expenses.forEach((ex) => {
-    const amt = Number(ex.amount) || 0;
-    totalExp += amt;
-    const dayKey = (ex.datetime || '').slice(0, 10);
+    const amtCents = toCents(ex.amount);
+    totalExpCents += amtCents;
+    const dayKey = getRecordYMD(ex.datetime);
     if (dayKey) {
-      if (!byDay[dayKey]) byDay[dayKey] = { prod: 0, exp: 0, net: 0, count: 0 };
-      byDay[dayKey].exp += amt;
-      byDay[dayKey].net -= amt;
+      if (!byDay[dayKey]) byDay[dayKey] = { prodCents: 0, expCents: 0, netCents: 0, count: 0 };
+      byDay[dayKey].expCents += amtCents;
+      byDay[dayKey].netCents -= amtCents;
     }
   });
 
+  const totalAmt = fromCents(totalAmtCents);
+  const totalComm = fromCents(totalCommCents);
+  const totalExp = fromCents(totalExpCents);
   const avgTicket = totalPlates > 0 ? totalAmt / totalPlates : 0;
   const dayEntries = Object.entries(byDay).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
 
@@ -2678,18 +3036,23 @@ function renderAnalyticsDashboard(records, expenses = []) {
         ? `<div class="empty-state">Sin movimientos registrados.</div>`
         : dayEntries
             .map(
-              ([day, d]) => `
+              ([day, d]) => {
+                const dProd = fromCents(d.prodCents);
+                const dExp = fromCents(d.expCents);
+                const dNet = fromCents(d.netCents);
+                return `
               <div class="breakdown-item" style="margin-bottom: 0.5rem;">
                 <div>
                   <strong>📅 ${formatYMDToDMY(day)}</strong>
-                  <span style="font-size: 0.78rem; color: var(--slate-500); margin-left: 0.5rem;">(${d.count} estudios${d.exp > 0 ? ` · Egr: ${formatCurrency(d.exp)}` : ''})</span>
+                  <span style="font-size: 0.78rem; color: var(--slate-500); margin-left: 0.5rem;">(${d.count} órdenes${dExp > 0 ? ` · Egr: ${formatCurrency(dExp)}` : ''})</span>
                 </div>
                 <div style="text-align: right;">
-                  <span style="font-size: 0.8rem; color: var(--slate-600);">Bruto: ${formatCurrency(d.prod)}</span> ·
-                  <strong style="color: ${d.net >= 0 ? 'var(--brand-emerald-700)' : 'var(--danger-600)'};">Neto: ${formatCurrency(d.net)}</strong>
+                  <span style="font-size: 0.8rem; color: var(--slate-600);">Bruto: ${formatCurrency(dProd)}</span> ·
+                  <strong style="color: ${dNet >= 0 ? 'var(--brand-emerald-700)' : 'var(--danger-600)'};">Neto: ${formatCurrency(dNet)}</strong>
                 </div>
               </div>
-            `
+            `;
+              }
             )
             .join('')
     }
@@ -2703,13 +3066,13 @@ function renderAnalyticsDashboard(records, expenses = []) {
 function renderDoctorsCommissionsView(records) {
   const map = {};
   state.doctors.forEach((d) => {
-    map[d] = { count: 0, pan: 0, cef: 0, per: 0, cone: 0, prod: 0, paid: 0, pending: 0 };
+    map[d] = { count: 0, pan: 0, cef: 0, per: 0, cone: 0, prodCents: 0, paidCents: 0, pendingCents: 0 };
   });
 
   records.forEach((r) => {
     const doc = r.doctor || 'Sin especificar';
     if (!map[doc]) {
-      map[doc] = { count: 0, pan: 0, cef: 0, per: 0, cone: 0, prod: 0, paid: 0, pending: 0 };
+      map[doc] = { count: 0, pan: 0, cef: 0, per: 0, cone: 0, prodCents: 0, paidCents: 0, pendingCents: 0 };
     }
     map[doc].count++;
     getRecordPlatesList(r).forEach((p) => {
@@ -2719,15 +3082,15 @@ function renderDoctorsCommissionsView(records) {
       else map[doc].cone++;
     });
 
-    map[doc].prod += Number(r.amount) || 0;
-    const com = isRecordOnlyPeriapical(r) ? 0 : Number(r.commission) || 0;
-    if (com > 0) {
-      if (r.commissionPaid) map[doc].paid += com;
-      else map[doc].pending += com;
+    map[doc].prodCents += toCents(r.amount);
+    const comCents = toCents(getEffectiveCommission(r));
+    if (comCents > 0) {
+      if (r.commissionPaid) map[doc].paidCents += comCents;
+      else map[doc].pendingCents += comCents;
     }
   });
 
-  const rows = Object.entries(map).sort((a, b) => b[1].pending - a[1].pending || b[1].count - a[1].count);
+  const rows = Object.entries(map).sort((a, b) => b[1].pendingCents - a[1].pendingCents || b[1].count - a[1].count);
   const tbody = document.getElementById('doctors-commissions-tbody');
 
   if (rows.length === 0) {
@@ -2747,6 +3110,9 @@ function renderDoctorsCommissionsView(records) {
   const cfg = getActiveModeConfig();
   tbody.innerHTML = rows
     .map(([doc, info]) => {
+      const prod = fromCents(info.prodCents);
+      const paid = fromCents(info.paidCents);
+      const pending = fromCents(info.pendingCents);
       let platesDetail = `Pan: ${info.pan} · Cef: ${info.cef} · Per: ${info.per} · Tomo: ${info.cone}`;
       if (cfg.key === 'tomografias') {
         platesDetail = `Tomografía: ${info.cone}`;
@@ -2760,15 +3126,15 @@ function renderDoctorsCommissionsView(records) {
         <td style="font-size: 0.8rem; color: var(--slate-600);">
           ${platesDetail}
         </td>
-        <td style="text-align: right; font-weight: 700;">${formatCurrency(info.prod)}</td>
-        <td style="text-align: right; color: var(--brand-emerald-700); font-weight: 700;">${formatCurrency(info.paid)}</td>
-        <td style="text-align: right; color: var(--amber-600); font-weight: 800;">${formatCurrency(info.pending)}</td>
+        <td style="text-align: right; font-weight: 700;">${formatCurrency(prod)}</td>
+        <td style="text-align: right; color: var(--brand-emerald-700); font-weight: 700;">${formatCurrency(paid)}</td>
+        <td style="text-align: right; color: var(--amber-600); font-weight: 800;">${formatCurrency(pending)}</td>
         <td style="text-align: center;">
           <div style="display: inline-flex; gap: 0.4rem; align-items: center;">
             <button class="btn btn-outline btn-sm" onclick="filterByDoctorQuick('${escapeHTML(doc)}')">🔍 Ver Órdenes</button>
             ${
-              info.pending > 0
-                ? `<button class="btn btn-emerald btn-sm" onclick="markAllDoctorCommissionsPaid('${escapeHTML(doc)}')">✅ Cancelar S/ ${info.pending.toFixed(2)}</button>`
+              pending > 0
+                ? `<button class="btn btn-emerald btn-sm" onclick="markAllDoctorCommissionsPaid('${escapeHTML(doc)}')">✅ Cancelar S/ ${pending.toFixed(2)}</button>`
                 : `<span class="badge badge-paid">✅ Cancelado</span>`
             }
           </div>
@@ -2822,46 +3188,6 @@ function triggerImportJSON() {
   input.click();
 }
 
-function normalizeDateTimeString(rawDt) {
-  if (!rawDt) return getLocalNowISOString();
-  const str = String(rawDt).trim();
-  // Si ya es YYYY-MM-DDTHH:mm o YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return str.length >= 16 ? str.slice(0, 16) : `${str.slice(0, 10)}T08:00`;
-  }
-  // Si viene en formato DD/MM/YYYY HH:mm AM/PM o DD/MM/YYYY
-  const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?:\s*(AM|PM|a\.?\s*m\.?|p\.?\s*m\.?))?)?/i);
-  if (dmyMatch) {
-    const pad = (n) => String(n).padStart(2, '0');
-    const day = pad(dmyMatch[1]);
-    const month = pad(dmyMatch[2]);
-    const year = dmyMatch[3];
-    let hours = Number(dmyMatch[4] ?? 8);
-    const mins = pad(dmyMatch[5] ?? 0);
-    const ampm = (dmyMatch[6] || '').toUpperCase();
-    if (ampm.startsWith('P') && hours < 12) hours += 12;
-    if (ampm.startsWith('A') && hours === 12) hours = 0;
-    return `${year}-${month}-${day}T${pad(hours)}:${mins}`;
-  }
-  const parsed = new Date(str);
-  if (!isNaN(parsed.getTime())) {
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
-  }
-  return getLocalNowISOString();
-}
-
-function parseFlexNumber(val) {
-  if (typeof val === 'number') return isNaN(val) ? NaN : val;
-  const cleaned = String(val ?? '')
-    .trim()
-    .replace(/^S\/\s*/i, '')
-    .replace(/\s+/g, '')
-    .replace(',', '.');
-  if (!cleaned) return NaN;
-  return parseFloat(cleaned);
-}
-
 function normalizeSinglePlateName(rawName) {
   const s = String(rawName || '').trim();
   const low = s
@@ -2907,7 +3233,7 @@ function normalizeImportedRecord(r, idx) {
     }
   }
 
-  return {
+  return sanitizeStoredRecord({
     id: String(r.id || `ORD-IMP-${Date.now()}-${idx}`),
     datetime: normalizeDateTimeString(r.datetime || r.fecha || r.date),
     patient: String(r.patient ?? r.paciente ?? 'Paciente').trim(),
@@ -2915,13 +3241,14 @@ function normalizeImportedRecord(r, idx) {
     province: String(r.province ?? r.provincia ?? 'Chota').trim(),
     plateType,
     plateTypes,
-    amount,
-    commission,
+    amount: parseAmountSafe(amount),
+    commission: parseAmountSafe(commission),
     paymentMethod,
-    amountEfectivo,
-    amountYape,
-    commissionPaid: Boolean(r.commissionPaid ?? r.comisionPagada ?? false)
-  };
+    amountEfectivo: parseAmountSafe(amountEfectivo),
+    amountYape: parseAmountSafe(amountYape),
+    commissionPaid: Boolean(r.commissionPaid ?? r.comisionPagada ?? false),
+    updatedAt: Number(r.updatedAt) || Date.now()
+  });
 }
 
 function parseCSVBackupRecords(csvText) {
